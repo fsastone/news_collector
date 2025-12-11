@@ -1,0 +1,148 @@
+from dataclasses import dataclass, field
+from typing import List, Optional
+
+@dataclass
+class NewsSource:
+    name: str           # 來源顯示名稱 (例如: "S&P Global")
+    region: str         # 地區分類 (例如: "全球經濟")
+    url: Optional[str] = None  # 直接的 RSS URL
+    google_keywords: Optional[List[str]] = None  # Google 新聞關鍵字 (若無 URL 則使用此生成)
+    site_filter: Optional[str] = None # Google 新聞的 site: 過濾
+    max_items: int = 10 # 該來源最大抓取數量
+
+    def get_url(self) -> str:
+        """取得最終的 RSS URL，若為 Google 新聞則自動生成"""
+        if self.url:
+            return self.url
+        
+        # 封裝 Google News URL 生成邏輯
+        base = "https://news.google.com/rss/search?q="
+        # 使用 %22 包裹關鍵字 (即雙引號)，並用 +OR+ 連接
+        query_terms = [f"%22{k}%22" for k in (self.google_keywords or [])]
+        query_str = "+OR+".join(query_terms)
+        
+        if self.site_filter:
+            query_str = f"({query_str})+AND+site:{self.site_filter}"
+            
+        return f"{base}{query_str}&hl=en-US&gl=US&ceid=US:en"
+
+# --- 核心關鍵字 (所有 Google News 來源都會用到，這裡只做參考，實際在下方組合) ---
+BASE_KEYWORDS = [
+    "Crude Oil", "Petrochemical", "Shipping Rate", "BDI", "BCI", "Tanker", 
+    "VLCC", "LNG", "War", "Conflict", "Red Sea", "Houthi", "Oil Products", "Tariffs"
+]
+
+# --- 這裡是用戶設定的新聞來源清單 ---
+# 這樣設計的好處是：清楚、易讀，要關閉某個來源只要註解掉即可
+SOURCE_CONFIG = [
+    # ==========================================
+    # 1. 全球經濟 / 石化 / 航運 (Global)
+    # ==========================================
+    # Google News 石化組合關鍵字
+    NewsSource(
+        name="Google News: Global", 
+        region="全球經濟", 
+        url="https://news.google.com/rss/search?q=%22Exxon+Mobil%22+OR+Shell+OR+TotalEnergies+OR+Chevron+OR+BP+OR+%22Crude+Oil%22+OR+Chemicals+OR+%22Shipping+Rate%22+OR+%22Oil+Products%22+OR+Petrochemical+OR+Tariffs&hl=en-US&gl=US&ceid=US:en",
+        max_items=25
+    ),
+    
+    # S&P Global 系列
+    NewsSource(name="S&P Global: Crude", region="全球經濟", url="https://www.spglobal.com/commodity-insights/en/rss/oil-crude", max_items=25),
+    NewsSource(name="S&P Global: Products", region="全球經濟", url="https://www.spglobal.com/commodity-insights/en/rss/oil-refined-products", max_items=25),
+    NewsSource(name="S&P Global: Chemicals", region="全球經濟", url="https://www.spglobal.com/commodity-insights/en/rss/chemicals", max_items=25),
+    NewsSource(name="S&P Global: Metals", region="全球經濟", url="https://www.spglobal.com/commodity-insights/en/rss/metals", max_items=15),
+    NewsSource(name="S&P Global: Shipping", region="全球經濟", url="https://www.spglobal.com/commodity-insights/en/rss/shipping", max_items=25),
+    
+    # 國際綜合媒體
+    NewsSource(name="The Diplomat", region="全球經濟", url="https://thediplomat.com/feed", max_items=15),
+    NewsSource(name="Asia Times", region="全球經濟", url="https://asiatimes.com/feed", max_items=15),
+    NewsSource(name="Dow Jones World", region="全球經濟", url="https://feeds.content.dowjones.io/public/rss/RSSWorldNews", max_items=15),
+    NewsSource(name="BBC World", region="全球經濟", url="https://feeds.bbci.co.uk/news/world/rss.xml", max_items=15),
+    NewsSource(name="The Guardian World", region="全球經濟", url="https://theguardian.com/world/rss", max_items=15),
+    NewsSource(name="Japan Today", region="全球經濟", url="https://japantoday.com/feed", max_items=10),
+    NewsSource(name="Investing.com", region="全球經濟", url="https://www.investing.com/rss/news.rss", max_items=15),
+    NewsSource(name="SCMP: China & Asia", region="全球經濟", url="https://www.scmp.com/rss/4/feed/", max_items=15),
+    NewsSource(name="SCMP: Business", region="全球經濟", url="https://www.scmp.com/rss/318421/feed/", max_items=15),
+
+    # ==========================================
+    # 2. 南美洲地區 (Latin America)
+    # ==========================================
+    # Google News 組合關鍵字
+    NewsSource(
+        name="Google News: LatAm Core", 
+        region="南美洲地區", 
+        google_keywords=["Mexico", "Ecuador", "Venezuela", "Colombia", "Brazil", "Peru", "Latin America", "South America"] + BASE_KEYWORDS,
+        max_items=18
+    ),
+    # 區域 RSS
+    NewsSource(name="BBC Latin America", region="南美洲地區", url="https://feeds.bbci.co.uk/news/world/latin_america/rss.xml", max_items=15),
+    NewsSource(name="News Americas Now", region="南美洲地區", url="https://www.newsamericasnow.com/feed/", max_items=10),
+    NewsSource(name="Latin America Reports", region="南美洲地區", url="https://latinamericareports.com/feed/", max_items=10),
+    NewsSource(name="SCMP: Latin America", region="南美洲地區", url="https://www.scmp.com/rss/322265/feed/", max_items=10),
+    NewsSource(name="El Pais English", region="南美洲地區", url="https://feeds.elpais.com/mrss-s/pages/ep/site/english.elpais.com/portada", max_items=10),
+    NewsSource(name="Rio Times", region="南美洲地區", url="https://riotimesonline.com/feed/", max_items=10),
+    NewsSource(name="Mexico News Daily", region="南美洲地區", url="https://mexiconewsdaily.com/feed/", max_items=10),
+
+    # ==========================================
+    # 3. 中東地區 (Middle East)
+    # ==========================================
+    # Google News 組合關鍵字
+    NewsSource(
+        name="Google News: Middle East", 
+        region="中東地區", 
+        google_keywords=["Saudi Arabia", "Riyadh", "UAE", "Dubai", "Iran", "Middle East", "Israel"] + BASE_KEYWORDS,
+        max_items=15
+    ),
+    # 區域 RSS
+    NewsSource(name="Al Jazeera", region="中東地區", url="https://aljazeera.com/xml/rss/all.xml", max_items=15),
+    # 巴基斯坦來源 (依原本邏輯歸類於中東/相關區域)
+    NewsSource(name="The Express Tribune (PK)", region="中東地區", url="https://tribune.com.pk/feed/home", max_items=10),
+    NewsSource(name="The News Int (PK)", region="中東地區", url="https://thenews.com.pk/rss/1/1", max_items=10),
+
+    # ==========================================
+    # 4. 南亞地區 (South Asia)
+    # ==========================================
+    # Google News 組合關鍵字
+    NewsSource(
+        name="Google News: India Core", 
+        region="南亞地區", 
+        google_keywords=["India", "New Delhi", "Bombay", "Bangladesh", "Sri Lanka"] + BASE_KEYWORDS,
+        max_items=15
+    ),
+    # 區域 RSS
+    NewsSource(name="Times of India", region="南亞地區", url="https://timesofindia.indiatimes.com/rssfeeds/-2128936835.cms", max_items=15),
+    NewsSource(name="The Hindu", region="南亞地區", url="https://thehindu.com/feeder/default.rss", max_items=10),
+    NewsSource(name="India Today", region="南亞地區", url="https://indiatoday.in/rss/home", max_items=10),
+    NewsSource(name="Economic Times", region="南亞地區", url="https://economictimes.indiatimes.com/rssfeedsdefault.cms", max_items=10),
+    NewsSource(name="SCMP: South Asia", region="南亞地區", url="https://www.scmp.com/rss/318216/feed", max_items=10),
+
+    # ==========================================
+    # 5. 東南亞地區 (Southeast Asia)
+    # ==========================================
+    # Google News 組合關鍵字
+    NewsSource(
+        name="Google News: ASEAN", 
+        region="東南亞地區", 
+        google_keywords=["ASEAN", "Singapore", "Malaysia", "Indonesia", "Thailand", "Vietnam"] + BASE_KEYWORDS,
+        max_items=15
+    ),
+    # 區域 RSS
+    NewsSource(name="Straits Times", region="東南亞地區", url="https://straitstimes.com/news/asia/rss.xml", max_items=15),
+    NewsSource(name="SCMP: SE Asia", region="東南亞地區", url="https://www.scmp.com/rss/318215/feed/", max_items=10),
+    NewsSource(name="Philstar", region="東南亞地區", url="https://philstar.com/rss/headlines", max_items=10),
+    
+    # ==========================================
+    # 6. 亞洲港口災害預警 (Port Alerts)
+    # ==========================================
+    NewsSource(
+        name="Google News: Asia Port Alerts",
+        region="亞洲港口災害預警",
+        # 直接使用你提供的長網址，不透過關鍵字組合
+        url="https://news.google.com/rss/search?q=(Asia+OR+Korea+OR+Japan+OR+China+OR+Ningbo+OR+Singapore+OR+Malacca)+AND+(Heavy+Rain+OR+Strong+Wind+OR+Disaster+OR+Shutdown+OR+Strike+OR+Typhoon+OR+Flood)&hl=en-US&gl=US&ceid=US:en",
+        max_items=10
+    )
+]
+
+
+# 為了方便測試，定義地區排序
+REGION_ORDER = ["全球經濟", "南美洲地區", "中東地區", "南亞地區", "東南亞地區", "亞洲港口災害預警"]
