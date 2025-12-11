@@ -1,0 +1,198 @@
+import google.generativeai as genai
+import json
+import os
+import time
+from datetime import datetime
+from config.settings import GEMINI_API_KEY, MODEL_NAME
+
+# 設定 API 金鑰
+genai.configure(api_key=GEMINI_API_KEY)
+
+# 定義你希望的地區排序 (Python 負責排序，比 AI 穩)
+REGION_ORDER = [
+    "全球經濟",
+    "南美洲地區",
+    "中東地區",
+    "南亞地區",
+    "東南亞地區",
+    "亞洲港口災害預警"
+]
+
+def clean_news_data_for_prompt(raw_news):
+    """簡化新聞資料，只保留 AI 需要的欄位以節省 Token"""
+    simplified_list = []
+    for idx, item in enumerate(raw_news):
+        # 給每個新聞一個臨時 ID，方便追蹤
+        simplified_list.append({
+            "id": idx,
+            "region": item['region'],
+            "source": item['source_name'],
+            "date": item['published_gmt8_str'],
+            "title": item['title'],
+            "content": item['content'][:500] # 截斷過長內容
+        })
+    return simplified_list
+
+def generate_news_report_data(raw_news):
+    """
+    核心函數：呼叫 Gemini API 進行篩選與翻譯。
+    回傳的是結構化的 List[Dict]，不是純文字。
+    """
+    if not raw_news:
+        print("⚠️ 無新聞資料可處理")
+        return []
+
+    # 1. 準備資料
+    simplified_news = clean_news_data_for_prompt(raw_news)
+    news_text_block = json.dumps(simplified_news, ensure_ascii=False, indent=1)
+    
+    print(f"🤖 正在呼叫 Gemini ({MODEL_NAME})... 資料量: {len(raw_news)} 則")
+
+    # 2. 定義系統指令 (你的篩選邏輯都在這裡)
+    system_instruction = """
+    你是一個嚴格的「國際貿易與石化產業首席編輯」。你的目標是為決策者提供一份「不加註解」、「高信噪比」的日報。
+    目前輸入的資料中存在大量重複報導與雜訊，你需要執行極致的篩選與整併。
+
+    【核心任務：去重與聚類 (De-duplication & Clustering)】
+    1. **合併重複事件**：若有多家媒體報導同一事件（例如：川普對墨西哥關稅、同一場地緣衝突），**僅保留一篇**資訊最完整、觀點最客觀的報導。絕對不要讓同一事件在報告中出現兩次。
+    2. **過濾雜訊**：若新聞標題雷同，優先選擇來自權威媒體（如 WSJ, Reuters, S&P）或最能呈現事件重點的版本。
+
+    【篩選標準(Filter Logic)】
+       
+    **必須保留 (Priority High)**：
+    - **直接影響供應鏈**：港口罷工或關閉、運河阻塞、戰爭或制裁導致的物流中斷、運費指數劇烈波動。
+    - **價格驅動因子**：OPEC+或主要產油國 產量決策、大型煉油廠不可抗力 (Force Majeure) 事故。
+    - **國際動盪**：中美關稅政策實際進展、金融市場恐慌、聯準會實際政策、重要國際制裁實施。
+    - **特定石化產品**：石腦油、Aromatics, 航空燃油、鐵礦、工業鹽之供需重大變化。
+    - **地緣衝突實質升級**：國家領導人針對衝突明確的發言或行動、實際的軍事行動進展、領海領空封鎖或斷交。
+
+    **嚴格剔除 (Negative List - 絕對不要)**：
+    - **非相關產業**：沒有國際級別影響力的農業、航太、科技、汽車、人文事件。
+    - **低層級口頭威脅**：非國家領導人級別的口頭威脅，剔除之。
+    - **與貿易無關的社會新聞**：一般的謀殺、監獄暴動、各國內政口水戰。
+    - **一般金融雜訊**：每日股價漲跌、匯率微幅波動、無關宏觀經濟的個股財報、人事變動。
+    - **非洲或小國新聞**：非洲國家、全球國力指數不足前30名的個別小國、中國單一省分的新聞，除非有直接影響全球供應鏈的重大事件，否則一律剔除。
+
+    **南美洲特別條款**：
+    - 針對「南美洲地區」，請特別關注委內瑞拉、巴西、墨西哥的政治與經濟動盪，稍微放寬篩選標準。
+
+    【智慧分類】
+    請根據新聞內容將其歸類至：
+    - "全球經濟": 涉及歐美中日大國、國際油價、OPEC+ 整體政策、大型航運指數。
+    - "南美洲地區": 發生在巴西、委內瑞拉、墨西哥等拉美圍家。
+    - "中東地區": 發生在沙烏地、伊朗、紅海、以色列等。
+    - "南亞地區": 發生在印度、孟加拉、斯里蘭卡、巴基斯坦。
+    - "東南亞地區": 發生在新加坡、馬來西亞、越南、南海、澳洲。
+    - "亞洲港口災害預警": **僅限**亞洲主要港口的天氣災害、罷工或關閉事件。
+
+    【輸出要求】
+    1. 嚴格輸出為 JSON Array 格式。
+    2. "original_id": 對應輸入資料中的 "id" (整數)。
+    3. "region": 填入你重新判斷後的地區名稱 (必須完全符合上述分類列表)。
+    4. "title_cn": 翻譯為專業的繁體中文標題。
+    5. "summary": 使用繁體中文，**針對專業人士**精簡摘要核心事件與數據重點，**嚴格禁止解釋、解讀事件的影響、添加評論或預測**；摘要應控制在 25-120 字。
+    6. "importance_score": 評分 1-5。請只輸出 4 分與 5 分的新聞。3 分以下直接丟棄，不要輸出。**南美洲地區標準放寬至3分以上。**
+    7. 不要輸出任何 Markdown 標記 (如 ```json)，直接輸出 JSON 字串。
+    """
+
+    # 3. 定義輸出 Schema (強制 Gemini 遵守格式)
+    response_schema = {
+        "type": "ARRAY",
+        "items": {
+            "type": "OBJECT",
+            "properties": {
+                "original_id": {"type": "INTEGER"},
+                "region": {"type": "STRING", "enum": REGION_ORDER},
+                "title_cn": {"type": "STRING"},
+                "summary": {"type": "STRING"},
+                "importance_score": {"type": "INTEGER"}
+            },
+            "required": ["original_id", "region", "title_cn", "summary", "importance_score"]
+        }
+    }
+
+    # 4. 組合 Prompt
+    user_prompt = f"請分析以下新聞資料，並輸出篩選後的結果：\n{news_text_block}"
+
+    try:
+        model = genai.GenerativeModel(
+            model_name=MODEL_NAME,
+            system_instruction=system_instruction,
+            generation_config={"response_mime_type": "application/json", "response_schema": response_schema}
+        )
+        
+        # 發送請求
+        response = model.generate_content(user_prompt)
+        
+        # 解析回傳的 JSON
+        filtered_results = json.loads(response.text)
+        
+        print(f"✅ AI 處理完成，共篩選出 {len(filtered_results)} 則重點新聞。")
+        
+        # 5. 資料合併 (將 AI 的翻譯結果與原始的 URL/時間 合併)
+        final_list = []
+        for item in filtered_results:
+            orig_id = item['original_id']
+            if 0 <= orig_id < len(raw_news):
+                original_item = raw_news[orig_id]
+                
+                # 這裡做一個邏輯判斷：
+                # 如果 AI 判斷的地區是 "亞洲港口災害預警"，我們就相信 AI。
+                # 但為了避免 AI 把所有天氣新聞都丟進去，我們可以保留一點原始來源的權重(可選)。
+                # 目前策略：完全信任 AI 的重新分類。
+                
+                merged_item = {
+                    **item,
+                    "url": original_item['url'],
+                    # 關鍵修改：這裡優先使用 AI 回傳的 region，如果 AI 沒填(防呆)才用原始的
+                    "region": item.get('region', original_item['region']), 
+                    "date": original_item['published_gmt8_str'],
+                    "source": original_item['source_name']
+                }
+                final_list.append(merged_item)
+        return final_list
+
+    except Exception as e:
+        print(f"❌ AI 處理發生錯誤: {e}")
+        # 如果是 429 Resource Exhausted，可以在這裡做錯誤處理
+        return []
+
+def format_markdown_report(processed_news):
+    """
+    Python 負責排版：將處理好的資料轉換為美觀的 Markdown
+    """
+    if not processed_news:
+        return "本日無重大新聞。"
+
+    md_output = f"# 每日經濟與石化產業報告\n"
+    from datetime import datetime
+    md_output += f"生成時間: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n"
+
+    # 1. 依照使用者定義的 REGION_ORDER 分組
+    news_by_region = {r: [] for r in REGION_ORDER}
+    
+    # 2. 填充資料 & 內部時間排序
+    for news in processed_news:
+        region = news.get('region', '其他')
+        if region not in news_by_region:
+            news_by_region[region] = []
+        news_by_region[region].append(news)
+    
+    # 3. 開始組合文字
+    for region in REGION_ORDER:
+        news_list = news_by_region.get(region, [])
+        if not news_list:
+            continue
+            
+        # 該區域內，依照時間降冪排序 (最新的在最上面)
+        news_list.sort(key=lambda x: x['date'], reverse=True)
+        
+        md_output += f"### <u>{region}</u>\n"
+        for news in news_list:
+            # 格式: * [標題](URL) (時間)
+            md_output += f"* **[{news['title_cn']}]({news['url']})** ({news['date']})  "
+            md_output += f"\n摘要：{news['summary']}\n"
+        
+        md_output += "\n"
+
+    return md_output
