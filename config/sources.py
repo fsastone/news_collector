@@ -43,26 +43,26 @@ SOURCE_CONFIG = [
         name="Google News: Global", 
         region="全球經濟", 
         url="https://news.google.com/rss/search?q=%22Exxon+Mobil%22+OR+Shell+OR+TotalEnergies+OR+Chevron+OR+BP+OR+%22Crude+Oil%22+OR+Chemicals+OR+%22Shipping+Rate%22+OR+%22Oil+Products%22+OR+Petrochemical+OR+Tariffs&hl=en-US&gl=US&ceid=US:en",
-        max_items=25
+        max_items=30
     ),
     
     # S&P Global 系列
-    NewsSource(name="S&P Global: Crude", region="全球經濟", url="https://www.spglobal.com/commodity-insights/en/rss/oil-crude", max_items=25),
-    NewsSource(name="S&P Global: Products", region="全球經濟", url="https://www.spglobal.com/commodity-insights/en/rss/oil-refined-products", max_items=25),
-    NewsSource(name="S&P Global: Chemicals", region="全球經濟", url="https://www.spglobal.com/commodity-insights/en/rss/chemicals", max_items=25),
-    NewsSource(name="S&P Global: Metals", region="全球經濟", url="https://www.spglobal.com/commodity-insights/en/rss/metals", max_items=15),
-    NewsSource(name="S&P Global: Shipping", region="全球經濟", url="https://www.spglobal.com/commodity-insights/en/rss/shipping", max_items=25),
+    NewsSource(name="S&P Global: Crude", region="全球經濟", url="https://www.spglobal.com/commodity-insights/en/rss/oil-crude", max_items=20),
+    NewsSource(name="S&P Global: Products", region="全球經濟", url="https://www.spglobal.com/commodity-insights/en/rss/oil-refined-products", max_items=20),
+    NewsSource(name="S&P Global: Chemicals", region="全球經濟", url="https://www.spglobal.com/commodity-insights/en/rss/chemicals", max_items=20),
+    NewsSource(name="S&P Global: Metals", region="全球經濟", url="https://www.spglobal.com/commodity-insights/en/rss/metals", max_items=10),
+    NewsSource(name="S&P Global: Shipping", region="全球經濟", url="https://www.spglobal.com/commodity-insights/en/rss/shipping", max_items=15),
     
     # 國際綜合媒體
-    NewsSource(name="The Diplomat", region="全球經濟", url="https://thediplomat.com/feed", max_items=15),
-    NewsSource(name="Asia Times", region="全球經濟", url="https://asiatimes.com/feed", max_items=15),
-    NewsSource(name="Dow Jones World", region="全球經濟", url="https://feeds.content.dowjones.io/public/rss/RSSWorldNews", max_items=15),
-    NewsSource(name="BBC World", region="全球經濟", url="https://feeds.bbci.co.uk/news/world/rss.xml", max_items=15),
-    NewsSource(name="The Guardian World", region="全球經濟", url="https://theguardian.com/world/rss", max_items=15),
-    NewsSource(name="Japan Today", region="全球經濟", url="https://japantoday.com/feed", max_items=10),
-    NewsSource(name="Investing.com", region="全球經濟", url="https://www.investing.com/rss/news.rss", max_items=15),
-    NewsSource(name="SCMP: China & Asia", region="全球經濟", url="https://www.scmp.com/rss/4/feed/", max_items=15),
-    NewsSource(name="SCMP: Business", region="全球經濟", url="https://www.scmp.com/rss/318421/feed/", max_items=15),
+    NewsSource(name="The Diplomat", region="全球經濟", url="https://thediplomat.com/feed", max_items=20),
+    NewsSource(name="Asia Times", region="全球經濟", url="https://asiatimes.com/feed", max_items=20),
+    NewsSource(name="Dow Jones World", region="全球經濟", url="https://feeds.content.dowjones.io/public/rss/RSSWorldNews", max_items=20),
+    NewsSource(name="BBC World", region="全球經濟", url="https://feeds.bbci.co.uk/news/world/rss.xml", max_items=20),
+    NewsSource(name="The Guardian World", region="全球經濟", url="https://theguardian.com/world/rss", max_items=20),
+    NewsSource(name="Japan Today", region="全球經濟", url="https://japantoday.com/feed", max_items=20),
+    NewsSource(name="Investing.com", region="全球經濟", url="https://www.investing.com/rss/news.rss", max_items=20),
+    NewsSource(name="SCMP: China & Asia", region="全球經濟", url="https://www.scmp.com/rss/4/feed/", max_items=20),
+    NewsSource(name="SCMP: Business", region="全球經濟", url="https://www.scmp.com/rss/318421/feed/", max_items=20),
 
     # ==========================================
     # 2. 南美洲地區 (Latin America)
@@ -72,16 +72,16 @@ SOURCE_CONFIG = [
         name="Google News: LatAm Core", 
         region="南美洲地區", 
         google_keywords=["Mexico", "Ecuador", "Venezuela", "Colombia", "Brazil", "Peru", "Latin America", "South America"] + BASE_KEYWORDS,
-        max_items=18
+        max_items=25
     ),
     # 區域 RSS
     NewsSource(name="BBC Latin America", region="南美洲地區", url="https://feeds.bbci.co.uk/news/world/latin_america/rss.xml", max_items=15),
-    NewsSource(name="News Americas Now", region="南美洲地區", url="https://www.newsamericasnow.com/feed/", max_items=10),
-    NewsSource(name="Latin America Reports", region="南美洲地區", url="https://latinamericareports.com/feed/", max_items=10),
-    NewsSource(name="SCMP: Latin America", region="南美洲地區", url="https://www.scmp.com/rss/322265/feed/", max_items=10),
-    NewsSource(name="El Pais English", region="南美洲地區", url="https://feeds.elpais.com/mrss-s/pages/ep/site/english.elpais.com/portada", max_items=10),
-    NewsSource(name="Rio Times", region="南美洲地區", url="https://riotimesonline.com/feed/", max_items=10),
-    NewsSource(name="Mexico News Daily", region="南美洲地區", url="https://mexiconewsdaily.com/feed/", max_items=10),
+    NewsSource(name="News Americas Now", region="南美洲地區", url="https://www.newsamericasnow.com/feed/", max_items=15),
+    NewsSource(name="Latin America Reports", region="南美洲地區", url="https://latinamericareports.com/feed/", max_items=15),
+    NewsSource(name="SCMP: Latin America", region="南美洲地區", url="https://www.scmp.com/rss/322265/feed/", max_items=15),
+    NewsSource(name="El Pais English", region="南美洲地區", url="https://feeds.elpais.com/mrss-s/pages/ep/site/english.elpais.com/portada", max_items=15),
+    NewsSource(name="Rio Times", region="南美洲地區", url="https://riotimesonline.com/feed/", max_items=8),
+    NewsSource(name="Mexico News Daily", region="南美洲地區", url="https://mexiconewsdaily.com/feed/", max_items=15),
 
     # ==========================================
     # 3. 中東地區 (Middle East)
@@ -91,10 +91,10 @@ SOURCE_CONFIG = [
         name="Google News: Middle East", 
         region="中東地區", 
         google_keywords=["Saudi Arabia", "Riyadh", "UAE", "Dubai", "Iran", "Middle East", "Israel"] + BASE_KEYWORDS,
-        max_items=15
+        max_items=25
     ),
     # 區域 RSS
-    NewsSource(name="Al Jazeera", region="中東地區", url="https://aljazeera.com/xml/rss/all.xml", max_items=15),
+    NewsSource(name="Al Jazeera", region="中東地區", url="https://aljazeera.com/xml/rss/all.xml", max_items=25),
     # 巴基斯坦來源 (依原本邏輯歸類於中東/相關區域)
     NewsSource(name="The Express Tribune (PK)", region="中東地區", url="https://tribune.com.pk/feed/home", max_items=10),
     NewsSource(name="The News Int (PK)", region="中東地區", url="https://thenews.com.pk/rss/1/1", max_items=10),
@@ -107,7 +107,7 @@ SOURCE_CONFIG = [
         name="Google News: India Core", 
         region="南亞地區", 
         google_keywords=["India", "New Delhi", "Bombay", "Bangladesh", "Sri Lanka"] + BASE_KEYWORDS,
-        max_items=15
+        max_items=20
     ),
     # 區域 RSS
     NewsSource(name="Times of India", region="南亞地區", url="https://timesofindia.indiatimes.com/rssfeeds/-2128936835.cms", max_items=15),
@@ -124,7 +124,7 @@ SOURCE_CONFIG = [
         name="Google News: ASEAN", 
         region="東南亞地區", 
         google_keywords=["ASEAN", "Singapore", "Malaysia", "Indonesia", "Thailand", "Vietnam"] + BASE_KEYWORDS,
-        max_items=15
+        max_items=20
     ),
     # 區域 RSS
     NewsSource(name="Straits Times", region="東南亞地區", url="https://straitstimes.com/news/asia/rss.xml", max_items=15),
@@ -139,7 +139,7 @@ SOURCE_CONFIG = [
         region="亞洲港口災害預警",
         # 直接使用你提供的長網址，不透過關鍵字組合
         url="https://news.google.com/rss/search?q=(Asia+OR+Korea+OR+Japan+OR+China+OR+Ningbo+OR+Singapore+OR+Malacca)+AND+(Heavy+Rain+OR+Strong+Wind+OR+Disaster+OR+Shutdown+OR+Strike+OR+Typhoon+OR+Flood)&hl=en-US&gl=US&ceid=US:en",
-        max_items=10
+        max_items=20
     )
 ]
 
