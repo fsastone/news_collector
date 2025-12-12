@@ -63,6 +63,7 @@ SOURCE_CONFIG = [
     NewsSource(name="Investing.com", region="全球經濟", url="https://www.investing.com/rss/news.rss", max_items=20),
     NewsSource(name="SCMP: China & Asia", region="全球經濟", url="https://www.scmp.com/rss/4/feed/", max_items=20),
     NewsSource(name="SCMP: Business", region="全球經濟", url="https://www.scmp.com/rss/318421/feed/", max_items=20),
+    NewsSource(name="Oil Price", region="全球經濟", url="https://oilprice.com/rss/main", max_items=20),
 
     # ==========================================
     # 2. 南美洲地區 (Latin America)

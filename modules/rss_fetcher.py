@@ -41,28 +41,27 @@ def fetch_all_news(sources: List[NewsSource]) -> List[Dict]:
                 # 若無法解析時間或時間超過 24 小時，則跳過
                 if not published_time_utc or published_time_utc < time_limit_utc:
                     continue
+
                 # 只要通過時間檢查，就是 Fresh News
                 fresh_entries_count += 1
 
-                # 2. 內容提取
-                content = getattr(entry, 'summary', '') or getattr(entry, 'description', '')
-                
-                # 3. 建立資料物件
-                news_item = {
-                    'title': getattr(entry, 'title', 'No Title'),
-                    'url': getattr(entry, 'link', ''),
-                    'content': content,
-                    'published_utc': published_time_utc.isoformat(),
-                    'published_gmt8_str': published_time_utc.astimezone(gmt8_tz).strftime("%m/%d %H:%M"),
-                    'region': source.region,
-                    'source_name': source.name
-                }
-                all_news.append(news_item)
-                news_count += 1
-                
-                # 達到限制數量則停止該來源
-                if news_count >= source.max_items:
-                    break
+                # 只有在「目前收集數量 < 上限」的時候，才把新聞存起來
+                if news_count < source.max_items:
+                    # 2. 內容提取
+                    content = getattr(entry, 'summary', '') or getattr(entry, 'description', '')
+
+                    # 3. 建立資料物件  
+                    news_item = {
+                        'title': getattr(entry, 'title', 'No Title'),
+                        'url': getattr(entry, 'link', ''),
+                        'content': content,
+                        'published_utc': published_time_utc.isoformat(),
+                        'published_gmt8_str': published_time_utc.astimezone(gmt8_tz).strftime("%m/%d %H:%M"),
+                        'region': source.region,
+                        'source_name': source.name
+                    }
+                    all_news.append(news_item)
+                    news_count += 1
             
             # --- 修正後的 Log 格式 ---
             # 呈現漏斗：來源總數 -> 24h內新鮮數 -> 最終截斷數

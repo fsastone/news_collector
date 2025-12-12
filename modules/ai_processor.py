@@ -2,7 +2,7 @@ import google.generativeai as genai
 import json
 import os
 import time
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 from config.settings import GEMINI_API_KEY, MODEL_NAME
 
 # 設定 API 金鑰
@@ -67,7 +67,7 @@ def generate_news_report_data(raw_news):
     - **地緣衝突實質升級**：國家領導人針對衝突明確的發言或行動、實際的軍事行動進展、領海領空封鎖或斷交。
 
     **嚴格剔除 (Negative List - 絕對不要)**：
-    - **非相關產業**：沒有國際級別影響力的農業、航太、科技、汽車、人文事件。
+    - **非相關產業**：沒有國際級別影響力的農業、航太、鋼鐵、科技、汽車、人文事件。
     - **低層級口頭威脅**：非國家領導人級別的口頭威脅，剔除之。
     - **與貿易無關的社會新聞**：一般的謀殺、監獄暴動、各國內政口水戰。
     - **一般金融雜訊**：每日股價漲跌、匯率微幅波動、無關宏觀經濟的個股財報、人事變動。
@@ -165,8 +165,11 @@ def format_markdown_report(processed_news):
         return "本日無重大新聞。"
 
     md_output = f"# 每日經濟與石化產業報告\n"
-    from datetime import datetime
-    md_output += f"生成時間: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n"
+    # 定義台灣時區 (UTC+8)
+    tw_tz = timezone(timedelta(hours=8))
+    current_time = datetime.now(tw_tz).strftime('%Y-%m-%d %H:%M:%S')
+    
+    md_output += f"生成時間: {current_time} (GMT+8)\n\n"
 
     # 1. 依照使用者定義的 REGION_ORDER 分組
     news_by_region = {r: [] for r in REGION_ORDER}
