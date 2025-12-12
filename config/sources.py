@@ -47,11 +47,11 @@ SOURCE_CONFIG = [
     ),
     
     # S&P Global 系列
-    NewsSource(name="S&P Global: Crude", region="全球經濟", url="https://www.spglobal.com/commodity-insights/en/rss/oil-crude", max_items=20),
-    NewsSource(name="S&P Global: Products", region="全球經濟", url="https://www.spglobal.com/commodity-insights/en/rss/oil-refined-products", max_items=20),
-    NewsSource(name="S&P Global: Chemicals", region="全球經濟", url="https://www.spglobal.com/commodity-insights/en/rss/chemicals", max_items=20),
-    NewsSource(name="S&P Global: Metals", region="全球經濟", url="https://www.spglobal.com/commodity-insights/en/rss/metals", max_items=10),
-    NewsSource(name="S&P Global: Shipping", region="全球經濟", url="https://www.spglobal.com/commodity-insights/en/rss/shipping", max_items=15),
+    NewsSource(name="S&P Global: Crude", region="全球經濟", url="https://www.spglobal.com/commodity-insights/en/rss/oil-crude", max_items=15),
+    NewsSource(name="S&P Global: Products", region="全球經濟", url="https://www.spglobal.com/commodity-insights/en/rss/oil-refined-products", max_items=15),
+    NewsSource(name="S&P Global: Chemicals", region="全球經濟", url="https://www.spglobal.com/commodity-insights/en/rss/chemicals", max_items=15),
+    NewsSource(name="S&P Global: Metals", region="全球經濟", url="https://www.spglobal.com/commodity-insights/en/rss/metals", max_items=5),
+    NewsSource(name="S&P Global: Shipping", region="全球經濟", url="https://www.spglobal.com/commodity-insights/en/rss/shipping", max_items=10),
     
     # 國際綜合媒體
     NewsSource(name="The Diplomat", region="全球經濟", url="https://thediplomat.com/feed", max_items=20),
@@ -59,11 +59,25 @@ SOURCE_CONFIG = [
     NewsSource(name="Dow Jones World", region="全球經濟", url="https://feeds.content.dowjones.io/public/rss/RSSWorldNews", max_items=20),
     NewsSource(name="BBC World", region="全球經濟", url="https://feeds.bbci.co.uk/news/world/rss.xml", max_items=20),
     NewsSource(name="The Guardian World", region="全球經濟", url="https://theguardian.com/world/rss", max_items=20),
-    NewsSource(name="Japan Today", region="全球經濟", url="https://japantoday.com/feed", max_items=20),
+    NewsSource(name="Japan Today", region="全球經濟", url="https://japantoday.com/feed", max_items=25),
     NewsSource(name="Investing.com", region="全球經濟", url="https://www.investing.com/rss/news.rss", max_items=20),
     NewsSource(name="SCMP: China & Asia", region="全球經濟", url="https://www.scmp.com/rss/4/feed/", max_items=20),
-    NewsSource(name="SCMP: Business", region="全球經濟", url="https://www.scmp.com/rss/318421/feed/", max_items=20),
+    NewsSource(name="SCMP: Business", region="全球經濟", url="https://www.scmp.com/rss/318421/feed/", max_items=15),
     NewsSource(name="Oil Price", region="全球經濟", url="https://oilprice.com/rss/main", max_items=20),
+    NewsSource(name="Yahoo Finance", region="全球經濟", url="https://finance.yahoo.com/news/rssindex", max_items=20),
+    NewsSource(name="Yahoo News", region="全球經濟", url="https://news.yahoo.com/rss/", max_items=10),
+    NewsSource(name="Japan Times", region="全球經濟", url="https://www.japantimes.co.jp/feed/", max_items=20),
+    NewsSource(name="News on Japan", region="全球經濟", url="https://newsonjapan.com/rss/top.xml", max_items=20),
+    NewsSource(name="NBC News", region="全球經濟", url="https://feeds.nbcnews.com/nbcnews/public/news", max_items=20),
+    NewsSource(name="CNBC", region="全球經濟", url="https://www.cnbc.com/id/100727362/device/rss/rss.html", max_items=20),
+    NewsSource(name="CBS News", region="全球經濟", url="https://www.cbsnews.com/latest/rss/world", max_items=20),
+    NewsSource(name="France 24", region="全球經濟", url="https://www.france24.com/en/rss", max_items=10),
+    NewsSource(name="The New York Times", region="全球經濟", url="https://www.nytimes.com/svc/collections/v1/publish/https://www.nytimes.com/section/world/rss.xml", max_items=15),
+    NewsSource(name="National Public Radio (NPR)", region="全球經濟", url="https://feeds.npr.org/1004/rss.xml", max_items=20),
+    NewsSource(name="Sydney Morning Herald World", region="全球經濟", url="https://www.smh.com.au/rss/world.xml", max_items=15),
+    NewsSource(name="Russia Today", region="全球經濟", url="https://www.rt.com/rss/news/", max_items=20),
+    NewsSource(name="E-International Relations", region="全球經濟", url="https://www.e-ir.info/feed/", max_items=20),
+    NewsSource(name="Mirror World News", region="全球經濟", url="https://www.mirror.co.uk/news/world-news/?service=rss", max_items=20),
 
     # ==========================================
     # 2. 南美洲地區 (Latin America)
@@ -116,6 +130,7 @@ SOURCE_CONFIG = [
     NewsSource(name="India Today", region="南亞地區", url="https://indiatoday.in/rss/home", max_items=10),
     NewsSource(name="Economic Times", region="南亞地區", url="https://economictimes.indiatimes.com/rssfeedsdefault.cms", max_items=10),
     NewsSource(name="SCMP: South Asia", region="南亞地區", url="https://www.scmp.com/rss/318216/feed", max_items=10),
+    NewsSource(name="New Delhi Television (NDTV)", region="南亞地區", url="https://feeds.feedburner.com/ndtvnews-world-news", max_items=15),
 
     # ==========================================
     # 5. 東南亞地區 (Southeast Asia)
