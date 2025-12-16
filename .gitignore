@@ -1,0 +1,21 @@
+# --- 系統與暫存檔 ---
+__pycache__/
+*.pyc
+.DS_Store
+.vscode/
+.venv/
+
+# --- 機密檔案 (絕對不能上傳) ---
+.env
+
+# --- 資料與輸出結果 (視你的需求決定是否上傳) ---
+# 如果你想自己保留報告，但不想上傳到 GitHub，就加進來
+data/
+Daily Reports/
+Operation Rate/
+*.json
+*.md
+*.docx
+
+# --- 其他暫存 ---
+logs/
