@@ -129,7 +129,7 @@ def main():
                 f.write(report_content)
             
             # 3. 準備精簡版統計數據
-            stats_msg = calculate_statistics(raw_news)
+            stats_msg = calculate_statistics(processed_data)
             print(f"\n📊 新聞組成：{stats_msg}")
             
             # 4. 發送 Telegram (Markdown 檔案)
@@ -137,6 +137,11 @@ def main():
             
             # 這裡發送 .txt 或 .md 皆可，手機預覽 .txt 可能相容性更好，或保留 .md
             send_telegram_file(OUTPUT_FILENAME, caption=caption_msg)
+            # 動態檔名邏輯
+            date_suffix = tw_now.strftime('%m%d')
+            tg_filename = f"news_report_{date_suffix}.txt"
+            send_telegram_file(OUTPUT_FILENAME, caption=caption_msg, custom_filename=tg_filename)
+            
         else:
             print("⚠️ [警示] AI 未回傳任何有效資料。")
 

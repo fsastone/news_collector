@@ -1,11 +1,12 @@
 import requests
 import os
 
-def send_telegram_file(file_path, caption=""):
+def send_telegram_file(file_path, caption="", custom_filename=None):
     """
     將檔案作為附件發送到 Telegram
-    :param file_path: 檔案路徑
-    :param caption: 檔案下方的附註文字 (選填)
+    :param file_path: 本地實際檔案路徑
+    :param caption: 訊息文字
+    :param custom_filename: (選填) 發送給 TG 時顯示的檔名，例如 "report_1216.txt"
     """
     token = os.getenv("TELEGRAM_BOT_TOKEN")
     chat_id = os.getenv("TELEGRAM_CHAT_ID")
@@ -20,18 +21,24 @@ def send_telegram_file(file_path, caption=""):
 
     url = f"https://api.telegram.org/bot{token}/sendDocument"
     
-    print(f"📨 正在發送檔案至 Telegram: {file_path} ...")
+    print(f"📨 正在發送檔案至 Telegram ...")
     
     try:
         # 開啟檔案並發送
+        # 如果有指定 custom_filename，我們就告訴 Telegram 用這個名字，否則用原本檔名
         with open(file_path, 'rb') as f:
-            files = {'document': f}
+            if custom_filename:
+                # 格式: ('顯示的檔名', 檔案物件)
+                files = {'document': (custom_filename, f)}
+            else:
+                files = {'document': f}
+                
             data = {'chat_id': chat_id, 'caption': caption}
             
             response = requests.post(url, data=data, files=files, timeout=30)
             
             if response.status_code == 200:
-                print("✅ Telegram 檔案發送成功。")
+                print(f"✅ Telegram 檔案發送成功 (顯示名稱: {custom_filename or file_path})。")
             else:
                 print(f"❌ 發送失敗: {response.text}")
                 
