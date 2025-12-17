@@ -135,8 +135,6 @@ def main():
             # 4. 發送 Telegram (Markdown 檔案)
             caption_msg = f"📊 {current_date_str} 日報已生成 \n{stats_msg}"
             
-            # 這裡發送 .txt 或 .md 皆可，手機預覽 .txt 可能相容性更好，或保留 .md
-            send_telegram_file(OUTPUT_FILENAME, caption=caption_msg)
             # 動態檔名邏輯
             date_suffix = tw_now.strftime('%m%d')
             tg_filename = f"news_report_{date_suffix}.txt"
