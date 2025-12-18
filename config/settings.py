@@ -9,10 +9,10 @@ OUTPUT_FILENAME = "daily_news_report.md"
 
 # 模型設定：這裡做一個簡單的切換邏輯
 # 開發時用 Lite，正式時用 Flash
-USE_LITE_MODEL = False 
+USE_LITE_MODEL = True
 
 if USE_LITE_MODEL:
-    MODEL_NAME = "gemini-2.5-flash-lite-preview-09-2025"
+    MODEL_NAME = "gemini-3-flash-preview"
 else:
     MODEL_NAME = "gemini-2.5-flash"
 
