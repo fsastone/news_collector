@@ -43,13 +43,13 @@ SOURCE_CONFIG = [
         name="Google News: Global", 
         region="全球經濟", 
         url="https://news.google.com/rss/search?q=%22Exxon+Mobil%22+OR+Shell+OR+TotalEnergies+OR+Chevron+OR+BP+OR+%22Crude+Oil%22+OR+Chemicals+OR+%22Shipping+Rate%22+OR+%22Oil+Products%22+OR+Petrochemical+OR+Tariffs&hl=en-US&gl=US&ceid=US:en",
-        max_items=30
+        max_items=45
     ),
     
     # S&P Global 系列
-    NewsSource(name="S&P Global: Crude", region="全球經濟", url="https://www.spglobal.com/commodity-insights/en/rss/oil-crude", max_items=15),
-    NewsSource(name="S&P Global: Products", region="全球經濟", url="https://www.spglobal.com/commodity-insights/en/rss/oil-refined-products", max_items=15),
-    NewsSource(name="S&P Global: Chemicals", region="全球經濟", url="https://www.spglobal.com/commodity-insights/en/rss/chemicals", max_items=15),
+    NewsSource(name="S&P Global: Crude", region="全球經濟", url="https://www.spglobal.com/commodity-insights/en/rss/oil-crude", max_items=10),
+    NewsSource(name="S&P Global: Products", region="全球經濟", url="https://www.spglobal.com/commodity-insights/en/rss/oil-refined-products", max_items=10),
+    NewsSource(name="S&P Global: Chemicals", region="全球經濟", url="https://www.spglobal.com/commodity-insights/en/rss/chemicals", max_items=10),
     NewsSource(name="S&P Global: Metals", region="全球經濟", url="https://www.spglobal.com/commodity-insights/en/rss/metals", max_items=5),
     NewsSource(name="S&P Global: Shipping", region="全球經濟", url="https://www.spglobal.com/commodity-insights/en/rss/shipping", max_items=10),
     
@@ -65,8 +65,8 @@ SOURCE_CONFIG = [
     NewsSource(name="SCMP: Business", region="全球經濟", url="https://www.scmp.com/rss/318421/feed/", max_items=15),
     NewsSource(name="Oil Price", region="全球經濟", url="https://oilprice.com/rss/main", max_items=20),
     NewsSource(name="Yahoo Finance", region="全球經濟", url="https://finance.yahoo.com/news/rssindex", max_items=20),
-    NewsSource(name="Yahoo News", region="全球經濟", url="https://news.yahoo.com/rss/", max_items=10),
-    NewsSource(name="Japan Times", region="全球經濟", url="https://www.japantimes.co.jp/feed/", max_items=20),
+    NewsSource(name="Yahoo News", region="全球經濟", url="https://news.yahoo.com/rss/", max_items=20),
+    NewsSource(name="Japan Times", region="全球經濟", url="https://www.japantimes.co.jp/feed/", max_items=25),
     NewsSource(name="News on Japan", region="全球經濟", url="https://newsonjapan.com/rss/top.xml", max_items=20),
     NewsSource(name="NBC News", region="全球經濟", url="https://feeds.nbcnews.com/nbcnews/public/news", max_items=20),
     NewsSource(name="CNBC", region="全球經濟", url="https://www.cnbc.com/id/100727362/device/rss/rss.html", max_items=20),
@@ -111,7 +111,7 @@ SOURCE_CONFIG = [
     # 區域 RSS
     NewsSource(name="Al Jazeera", region="中東地區", url="https://aljazeera.com/xml/rss/all.xml", max_items=25),
     # 巴基斯坦來源 (依原本邏輯歸類於中東/相關區域)
-    NewsSource(name="The Express Tribune (PK)", region="中東地區", url="https://tribune.com.pk/feed/home", max_items=10),
+    NewsSource(name="The Express Tribune (PK)", region="中東地區", url="https://tribune.com.pk/feed/home", max_items=25),
     NewsSource(name="The News Int (PK)", region="中東地區", url="https://thenews.com.pk/rss/1/1", max_items=10),
 
     # ==========================================
@@ -126,9 +126,9 @@ SOURCE_CONFIG = [
     ),
     # 區域 RSS
     NewsSource(name="Times of India", region="南亞地區", url="https://timesofindia.indiatimes.com/rssfeeds/-2128936835.cms", max_items=15),
-    NewsSource(name="The Hindu", region="南亞地區", url="https://thehindu.com/feeder/default.rss", max_items=10),
-    NewsSource(name="India Today", region="南亞地區", url="https://indiatoday.in/rss/home", max_items=10),
-    NewsSource(name="Economic Times", region="南亞地區", url="https://economictimes.indiatimes.com/rssfeedsdefault.cms", max_items=10),
+    NewsSource(name="The Hindu", region="南亞地區", url="https://thehindu.com/feeder/default.rss", max_items=20),
+    NewsSource(name="India Today", region="南亞地區", url="https://indiatoday.in/rss/home", max_items=20),
+    NewsSource(name="Economic Times", region="南亞地區", url="https://economictimes.indiatimes.com/rssfeedsdefault.cms", max_items=15),
     NewsSource(name="SCMP: South Asia", region="南亞地區", url="https://www.scmp.com/rss/318216/feed", max_items=10),
     NewsSource(name="New Delhi Television (NDTV)", region="南亞地區", url="https://feeds.feedburner.com/ndtvnews-world-news", max_items=15),
 
@@ -143,7 +143,7 @@ SOURCE_CONFIG = [
         max_items=20
     ),
     # 區域 RSS
-    NewsSource(name="Straits Times", region="東南亞地區", url="https://straitstimes.com/news/asia/rss.xml", max_items=15),
+    NewsSource(name="Straits Times", region="東南亞地區", url="https://straitstimes.com/news/asia/rss.xml", max_items=20),
     NewsSource(name="SCMP: SE Asia", region="東南亞地區", url="https://www.scmp.com/rss/318215/feed/", max_items=10),
     NewsSource(name="Philstar", region="東南亞地區", url="https://philstar.com/rss/headlines", max_items=10),
     
