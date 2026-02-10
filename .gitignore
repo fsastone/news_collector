@@ -14,7 +14,7 @@ data/
 Daily Reports/
 Operation Rate/
 *.json
-*.md
+daily_news_report.md
 *.docx
 
 # --- 其他暫存 ---
