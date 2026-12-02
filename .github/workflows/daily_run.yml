@@ -29,7 +29,7 @@ jobs:
     # 3. 安裝必要的套件
     - name: Install dependencies
       run: |
-        pip install requests feedparser google-generativeai python-dotenv
+        pip install -r requirements.txt
 
     # 4. 執行程式 (並且注入環境變數)
     - name: Run Report Generator
@@ -38,6 +38,9 @@ jobs:
         GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
         TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+        WEB_APP_URL: ${{ secrets.WEB_APP_URL }}
+        SEND_TELEGRAM_FILE: ${{ vars.SEND_TELEGRAM_FILE || 'true' }}
       run: |
         # 使用 full 模式執行
         python main.py --mode full

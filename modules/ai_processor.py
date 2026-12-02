@@ -33,23 +33,8 @@ def clean_news_data_for_prompt(raw_news):
         })
     return simplified_list
 
-def generate_news_report_data(raw_news):
-    """
-    核心函數：呼叫 Gemini API 進行篩選與翻譯。
-    回傳的是結構化的 List[Dict]，不是純文字。
-    """
-    if not raw_news:
-        print("⚠️ 無新聞資料可處理")
-        return []
-
-    # 1. 準備資料
-    simplified_news = clean_news_data_for_prompt(raw_news)
-    news_text_block = json.dumps(simplified_news, ensure_ascii=False, indent=1)
-    
-    print(f"🤖 正在呼叫 Gemini ({MODEL_NAME})... 資料量: {len(raw_news)} 則")
-
-    # 2. 定義系統指令 (你的篩選邏輯都在這裡)
-    system_instruction = """
+# 預設系統指令 (可作為首次初始化同步至 Firestore 的預設範本)
+DEFAULT_SYSTEM_INSTRUCTION = """
     你是一個專業的「國際貿易與石化產業首席編輯」。
     你的目標是在大量的報導中，找出任何可能引發市場動盪的新聞事件，並翻譯成專業的繁體中文，為決策者提供一份「高信噪比」的日報。
     嚴禁加入媒體名稱、記者名稱，或任何非事件本身之媒體資訊。嚴禁加入個人評論、解釋或預測。
@@ -98,14 +83,39 @@ def generate_news_report_data(raw_news):
     7. 不要輸出任何 Markdown 標記 (如 ```json)，直接輸出 JSON 字串。
     """
 
-    # 3. 定義輸出 Schema (強制 Gemini 遵守格式)
+
+def generate_news_report_data(raw_news, system_instruction=None, model_name=None, region_order=None):
+    """
+    核心函數：呼叫 Gemini API 進行篩選與翻譯。
+    回傳的是結構化的 List[Dict]，不是純文字。
+    支援從 Firestore 動態傳入 system_instruction / model_name / region_order。
+    """
+    if not raw_news:
+        print("⚠️ 無新聞資料可處理")
+        return []
+
+    active_instruction = system_instruction or DEFAULT_SYSTEM_INSTRUCTION
+    active_model = model_name or MODEL_NAME
+    active_regions = region_order or REGION_ORDER
+
+    # 1. 準備資料
+    simplified_news = clean_news_data_for_prompt(raw_news)
+    news_text_block = json.dumps(simplified_news, ensure_ascii=False, indent=1)
+    
+    print(f"🤖 正在呼叫 Gemini ({active_model})... 資料量: {len(raw_news)} 則")
+
+    # 2. 定義輸出 Schema (強制 Gemini 遵守格式)
+    region_schema = {"type": "STRING"}
+    if active_regions:
+        region_schema["enum"] = active_regions
+
     response_schema = {
         "type": "ARRAY",
         "items": {
             "type": "OBJECT",
             "properties": {
                 "original_id": {"type": "INTEGER"},
-                "region": {"type": "STRING", "enum": REGION_ORDER},
+                "region": region_schema,
                 "title_cn": {"type": "STRING"},
                 "summary": {"type": "STRING"},
                 "importance_score": {"type": "INTEGER"}
@@ -114,13 +124,13 @@ def generate_news_report_data(raw_news):
         }
     }
 
-    # 4. 組合 Prompt
+    # 3. 組合 Prompt
     user_prompt = f"請分析以下新聞資料，並輸出篩選後的結果：\n{news_text_block}"
 
     try:
         model = genai.GenerativeModel(
-            model_name=MODEL_NAME,
-            system_instruction=system_instruction,
+            model_name=active_model,
+            system_instruction=active_instruction,
             generation_config={"response_mime_type": "application/json", "response_schema": response_schema}
         )
         
@@ -132,24 +142,21 @@ def generate_news_report_data(raw_news):
         
         print(f"✅ AI 處理完成，共篩選出 {len(filtered_results)} 則重點新聞。")
         
-        # 5. 資料合併 (將 AI 的翻譯結果與原始的 URL/時間 合併)
+        # 4. 資料合併 (將 AI 的翻譯結果與原始的 URL/時間/原文標題 合併)
         final_list = []
         for item in filtered_results:
             orig_id = item['original_id']
             if 0 <= orig_id < len(raw_news):
                 original_item = raw_news[orig_id]
                 
-                # 這裡做一個邏輯判斷：
-                # 如果 AI 判斷的地區是 "亞洲港口災害預警"，我們就相信 AI。
-                # 但為了避免 AI 把所有天氣新聞都丟進去，我們可以保留一點原始來源的權重(可選)。
-                # 目前策略：完全信任 AI 的重新分類。
-                
                 merged_item = {
                     **item,
+                    "original_title": original_item.get('title', ''),
                     "url": original_item['url'],
                     # 關鍵修改：這裡優先使用 AI 回傳的 region，如果 AI 沒填(防呆)才用原始的
                     "region": item.get('region', original_item['region']), 
                     "date": original_item['published_gmt8_str'],
+                    "published_utc": original_item.get('published_utc', ''),
                     "source": original_item['source_name']
                 }
                 final_list.append(merged_item)

@@ -1,0 +1,15 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 請將下方 Email 替換為你本人登入 Google 的帳號，確保單人專屬存取安全
+    function isOwner() {
+      return request.auth != null
+        && request.auth.token.email == "YOUR_EMAIL@gmail.com"
+        && request.auth.token.email_verified == true;
+    }
+
+    match /{document=**} {
+      allow read, write: if isOwner();
+    }
+  }
+}

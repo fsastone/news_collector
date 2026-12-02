@@ -84,10 +84,22 @@ python main.py --mode ai_only
 ├── modules/
 │   ├── ai_processor.py    # Gemini API 交互邏輯與 Prompt Engineering
 │   ├── rss_fetcher.py     # RSS 抓取與初步資料清洗
-│   └── notifier.py        # Telegram 通知發送模組
+│   ├── storage.py         # Firebase Firestore 資料層（含本地 JSON Fallback）
+│   └── notifier.py        # Telegram 精簡頭條與檔案通知模組
+├── web/                   # React + Vite + Tailwind 情報儀表板前端
+├── tests/                 # Pytest 自動化單元測試
+├── firebase.json          # Firebase Hosting 與 Firestore 設定
+├── firestore.rules        # 單人白名單存取安全規則
+├── DEPLOYMENT.md          # Firebase Spark 免費方案上線指南
 ├── .github/workflows/     # GitHub Actions 自動化腳本
 └── requirements.txt       # 專案依賴清單
 ```
+
+## v2.0 雲端情報儀表板升級亮點
+- **網頁情報中心 (`web/`)**：提供分區卡片排版、英文原標題預覽、14 天歷史日報回溯，並內嵌即時能源／匯率／股市行情列（Brent、WTI、天然氣、DXY、USD/TWD、S&P 500、台股加權）。
+- **Prompt 與 RSS 來源線上管理**：將 Prompt 與來源設定抽離至 Firestore，直接在網頁修改並支援歷史版本還原，**免改程式碼、免重跑 CI/CD**。
+- **隨選題材探勘（On-Demand Rescan）**：每日 50+ 來源的原始 RSS 全量留存 14 天，可在網頁輸入臨時題材即時呼叫 Gemini 重篩。
+- 詳細部署步驟請參閱 [`DEPLOYMENT.md`](DEPLOYMENT.md)。
 
 ---
 *本專案僅供商業策略參考，不構成任何投資建議。*
