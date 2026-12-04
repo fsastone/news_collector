@@ -1,5 +1,10 @@
 export type MarketFreshness = "live" | "extended" | "prev_day" | "demo";
 
+export interface SparkPoint {
+  time: number; // epoch seconds
+  price: number;
+}
+
 export interface IndicatorDef {
   id: string;
   symbol: string;
@@ -22,7 +27,9 @@ export interface MarketIndicator {
   prevClose: number;
   change: number;
   changePercent: number;
-  sparkline: number[];
+  sparkline: SparkPoint[];
+  sessionStart: number; // epoch seconds
+  sessionEnd: number;   // epoch seconds
   isLive: boolean;
   freshness: MarketFreshness;
   freshnessLabel: string;
@@ -49,7 +56,9 @@ export interface TwSectorGroup {
 
 export interface StockHoverDetail {
   code: string;
-  intraday: number[];
+  intraday: SparkPoint[];
+  sessionStart: number;
+  sessionEnd: number;
   prevClose: number;
   high: number;
   low: number;
@@ -199,7 +208,7 @@ export const INDICATOR_CATALOG: IndicatorDef[] = [
   {
     id: "vix",
     symbol: "^VIX",
-    name: "VIX 恐慌指數",
+    name: "VIX 恐慌",
     category: "避險",
     unit: "指數",
     source: "yahoo",
@@ -210,7 +219,7 @@ export const INDICATOR_CATALOG: IndicatorDef[] = [
   {
     id: "dxy",
     symbol: "DX-Y.NYB",
-    name: "美元指數 DXY",
+    name: "美元指數",
     category: "匯率",
     unit: "指數",
     source: "yahoo",
@@ -221,7 +230,7 @@ export const INDICATOR_CATALOG: IndicatorDef[] = [
   {
     id: "usdtwd",
     symbol: "TWD=X",
-    name: "美元 / 台幣",
+    name: "美元/台幣",
     category: "匯率",
     unit: "TWD",
     source: "yahoo",
@@ -231,7 +240,6 @@ export const INDICATOR_CATALOG: IndicatorDef[] = [
   },
 ];
 
-// 預設顯示 10 個指標（1920x1080 5欄 x 2列剛好一眼看完）
 export const DEFAULT_SELECTED_INDICATOR_IDS = [
   "taiex",
   "txf",
@@ -254,7 +262,9 @@ export function loadSelectedIndicatorIds(): string[] {
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
       const validIds = new Set(INDICATOR_CATALOG.map((d) => d.id));
-      const filtered = parsed.filter((id): id is string => typeof id === "string" && validIds.has(id));
+      const filtered = parsed.filter(
+        (id): id is string => typeof id === "string" && validIds.has(id)
+      );
       if (filtered.length > 0) return filtered;
     }
   } catch {
@@ -280,9 +290,8 @@ interface StockSeed {
   fallbackChangePct: number;
 }
 
-// FinLab Studio 風格：依台股真實市值權重分層（半導體最大，電子零組件、金融保險次之，再來電腦週邊、航運、塑膠石化、通信）
 const TW_STOCK_SEEDS: StockSeed[] = [
-  // 1. 半導體（最大區塊，企業最多）
+  // 1. 半導體（最大區塊）
   { code: "2330", name: "台積電", sector: "半導體", weight: 32, fallbackPrice: 1055, fallbackChangePct: 1.93 },
   { code: "2454", name: "聯發科", sector: "半導體", weight: 14, fallbackPrice: 1310, fallbackChangePct: 1.16 },
   { code: "3711", name: "日月光", sector: "半導體", weight: 9, fallbackPrice: 162.5, fallbackChangePct: 0.62 },
@@ -294,7 +303,7 @@ const TW_STOCK_SEEDS: StockSeed[] = [
   { code: "2408", name: "南亞科", sector: "半導體", weight: 5, fallbackPrice: 36.8, fallbackChangePct: -1.34 },
   { code: "6415", name: "矽力-KY", sector: "半導體", weight: 4, fallbackPrice: 412, fallbackChangePct: 1.48 },
 
-  // 2. 電子零組件（次大區塊）
+  // 2. 電子零組件
   { code: "2308", name: "台達電", sector: "電子零組件", weight: 14, fallbackPrice: 405, fallbackChangePct: 1.0 },
   { code: "2345", name: "智邦", sector: "電子零組件", weight: 9, fallbackPrice: 642, fallbackChangePct: 2.23 },
   { code: "2383", name: "台光電", sector: "電子零組件", weight: 8, fallbackPrice: 538, fallbackChangePct: 1.51 },
@@ -302,7 +311,7 @@ const TW_STOCK_SEEDS: StockSeed[] = [
   { code: "2327", name: "國巨", sector: "電子零組件", weight: 7, fallbackPrice: 560, fallbackChangePct: -0.53 },
   { code: "3037", name: "欣興", sector: "電子零組件", weight: 6, fallbackPrice: 151, fallbackChangePct: -1.31 },
 
-  // 3. 金融保險（次大區塊）
+  // 3. 金融保險
   { code: "2881", name: "富邦金", sector: "金融保險", weight: 12, fallbackPrice: 91.5, fallbackChangePct: 0.55 },
   { code: "2882", name: "國泰金", sector: "金融保險", weight: 11, fallbackPrice: 68.4, fallbackChangePct: 0.29 },
   { code: "2891", name: "中信金", sector: "金融保險", weight: 9, fallbackPrice: 38.2, fallbackChangePct: -0.26 },
@@ -346,40 +355,58 @@ function twseMisUrl(path: string): string {
   return `${PROXY_BASE}/api/twse-mis${path}`;
 }
 
-function twseOpenUrl(path: string): string {
+export function twseOpenUrl(path: string): string {
   return `${PROXY_BASE}/api/twse-open${path}`;
+}
+
+export function tpexOpenUrl(path: string): string {
+  return `${PROXY_BASE}/api/tpex-open${path}`;
 }
 
 function cnyesWsUrl(path: string): string {
   return `${PROXY_BASE}/api/cnyes-ws${path}`;
 }
 
-export function downsample(values: number[], maxPoints: number): number[] {
-  if (values.length <= maxPoints) return values;
-  const step = (values.length - 1) / (maxPoints - 1);
-  const out: number[] = [];
+function downsamplePoints(points: SparkPoint[], maxPoints: number): SparkPoint[] {
+  if (points.length <= maxPoints) return points;
+  const step = (points.length - 1) / (maxPoints - 1);
+  const out: SparkPoint[] = [];
   for (let i = 0; i < maxPoints; i++) {
-    out.push(values[Math.round(i * step)]);
+    out.push(points[Math.round(i * step)]);
   }
   return out;
 }
 
 function formatTwDateShort(epochSec: number): string {
   const d = new Date(epochSec * 1000);
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Taipei",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(d);
+  const m = parts.find((p) => p.type === "month")?.value ?? "01";
+  const day = parts.find((p) => p.type === "day")?.value ?? "01";
   return `${m}/${day}`;
 }
 
+function formatTwTimeHHMM(epochSec: number): string {
+  return new Intl.DateTimeFormat("zh-TW", {
+    timeZone: "Asia/Taipei",
+    hour12: false,
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(epochSec * 1000));
+}
+
 function formatTwDateTime(epochSec: number): string {
-  const d = new Date(epochSec * 1000);
-  return d.toLocaleString("zh-TW", {
+  return new Intl.DateTimeFormat("zh-TW", {
+    timeZone: "Asia/Taipei",
     hour12: false,
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
-  });
+  }).format(new Date(epochSec * 1000));
 }
 
 function isSameTaipeiDay(epochSec: number): boolean {
@@ -387,6 +414,11 @@ function isSameTaipeiDay(epochSec: number): boolean {
   return fmt.format(new Date(epochSec * 1000)) === fmt.format(new Date());
 }
 
+/**
+ * 修正時差與「今日收 hh:mm」標記邏輯：
+ * - 只要最後成交日期是台灣時間「今天」，收盤後一律顯示「今日收 hh:mm」（不會誤標成前日！）
+ * - 盤中交易中顯示「即時」；盤前/盤後顯示對應標籤；非今日才顯示「前日 MM/DD」。
+ */
 function classifyFreshness(
   marketState?: string,
   regularMarketTime?: number
@@ -395,33 +427,34 @@ function classifyFreshness(
   const tradeSec = regularMarketTime || nowSec;
   const ageMinutes = (nowSec - tradeSec) / 60;
   const timeStr = formatTwDateTime(tradeSec);
+  const hhmm = formatTwTimeHHMM(tradeSec);
   const state = (marketState || "").toUpperCase();
 
   if (state === "REGULAR" && ageMinutes <= 35) {
     return {
       freshness: "live",
       freshnessLabel: "即時",
-      lastTradeTimeStr: `最新成交 ${timeStr}`,
+      lastTradeTimeStr: `盤中最新 ${timeStr}`,
     };
   }
   if (state === "PRE" || state === "PREPRE") {
     return {
       freshness: "extended",
-      freshnessLabel: "盤前",
+      freshnessLabel: `盤前 ${hhmm}`,
       lastTradeTimeStr: `盤前報價 ${timeStr}`,
     };
   }
   if (state === "POST" || state === "POSTPOST") {
     return {
       freshness: "extended",
-      freshnessLabel: "盤後",
+      freshnessLabel: `盤後 ${hhmm}`,
       lastTradeTimeStr: `盤後報價 ${timeStr}`,
     };
   }
-  if (isSameTaipeiDay(tradeSec) && ageMinutes <= 180) {
+  if (isSameTaipeiDay(tradeSec)) {
     return {
       freshness: "extended",
-      freshnessLabel: "今日收",
+      freshnessLabel: `今日收 ${hhmm}`,
       lastTradeTimeStr: `今日收盤 ${timeStr}`,
     };
   }
@@ -434,6 +467,15 @@ function classifyFreshness(
 
 function buildFallbackIndicator(def: IndicatorDef): MarketIndicator {
   const prevClose = def.fallbackPrice / (1 + def.fallbackChangePct / 100);
+  const nowSec = Math.floor(Date.now() / 1000);
+  const sessionStart = nowSec - 4.5 * 3600;
+  const sessionEnd = nowSec;
+  const step = (sessionEnd - sessionStart) / Math.max(1, def.fallbackSparkline.length - 1);
+  const sparkline: SparkPoint[] = def.fallbackSparkline.map((price, idx) => ({
+    time: Math.round(sessionStart + idx * step),
+    price,
+  }));
+
   return {
     id: def.id,
     symbol: def.symbol,
@@ -444,12 +486,47 @@ function buildFallbackIndicator(def: IndicatorDef): MarketIndicator {
     prevClose,
     change: def.fallbackPrice - prevClose,
     changePercent: def.fallbackChangePct,
-    sparkline: def.fallbackSparkline,
+    sparkline,
+    sessionStart,
+    sessionEnd,
     isLive: false,
     freshness: "demo",
     freshnessLabel: "模擬",
     lastTradeTimeStr: "離線模擬資料",
   };
+}
+
+/**
+ * 計算台指期（日盤 08:45-13:45 / 夜盤 15:00-隔日05:00）的開收盤區間（epoch sec）
+ */
+function getTaifexSessionBounds(tradeSec: number): { start: number; end: number } {
+  const d = new Date(tradeSec * 1000);
+  // 換算成台北時區小時
+  const twHour = Number(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone: "Asia/Taipei",
+      hour12: false,
+      hour: "2-digit",
+    }).format(d)
+  );
+  const twDateStr = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Taipei",
+  }).format(d);
+
+  if (twHour >= 8 && twHour < 15) {
+    // 日盤 08:45 ~ 13:45 (+08:00)
+    const start = Math.floor(Date.parse(`${twDateStr}T08:45:00+08:00`) / 1000);
+    const end = Math.floor(Date.parse(`${twDateStr}T13:45:00+08:00`) / 1000);
+    return { start, end };
+  }
+  if (twHour >= 15) {
+    // 夜盤當天 15:00 ~ 隔日 05:00 (14 小時)
+    const start = Math.floor(Date.parse(`${twDateStr}T15:00:00+08:00`) / 1000);
+    return { start, end: start + 14 * 3600 };
+  }
+  // 凌晨 00:00 ~ 05:00（屬於前一日 15:00 開盤的夜盤）
+  const end = Math.floor(Date.parse(`${twDateStr}T05:00:00+08:00`) / 1000);
+  return { start: end - 14 * 3600, end };
 }
 
 async function fetchCnyesTxfIndicator(def: IndicatorDef): Promise<MarketIndicator> {
@@ -461,7 +538,6 @@ async function fetchCnyesTxfIndicator(def: IndicatorDef): Promise<MarketIndicato
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const json = await res.json();
     const q = json?.data?.[0];
-    // cnyes quote fields: "6" = last price, "21" = prev close, "11" = change, "56" = changePercent, "200007" = timestamp
     const price = Number(q?.["6"]);
     const prevClose = Number(q?.["21"]);
     if (!Number.isFinite(price) || !Number.isFinite(prevClose) || prevClose <= 0) {
@@ -471,29 +547,45 @@ async function fetchCnyesTxfIndicator(def: IndicatorDef): Promise<MarketIndicato
     const changePercent = (change / prevClose) * 100;
     const tradeTs = Number(q?.["200007"]) || Math.floor(Date.now() / 1000);
     const ageMin = (Date.now() / 1000 - tradeTs) / 60;
-    const freshness: MarketFreshness = ageMin <= 25 ? "live" : "prev_day";
+    const isToday = isSameTaipeiDay(tradeTs);
+    const freshness: MarketFreshness =
+      ageMin <= 25 ? "live" : isToday ? "extended" : "prev_day";
     const freshnessLabel =
-      freshness === "live" ? "即時" : `前日 ${formatTwDateShort(tradeTs)}`;
+      freshness === "live"
+        ? "即時"
+        : isToday
+          ? `今日收 ${formatTwTimeHHMM(tradeTs)}`
+          : `前日 ${formatTwDateShort(tradeTs)}`;
 
-    // Try intraday history for sparkline
-    let sparkline = [prevClose, price];
+    const { start: sessionStart, end: sessionEnd } = getTaifexSessionBounds(tradeTs);
+    let sparkline: SparkPoint[] = [{ time: tradeTs, price }];
+
     try {
-      const nowSec = Math.floor(Date.now() / 1000);
       const histRes = await fetch(
         cnyesWsUrl(
-          `/ws/api/v1/charting/history?symbol=TWF:TXF:FUTURES&resolution=15&from=${nowSec}&to=${nowSec - 86400}`
+          `/ws/api/v1/charting/history?symbol=TWF:TXF:FUTURES&resolution=5&from=${sessionEnd}&to=${sessionStart}`
         ),
         { signal: AbortSignal.timeout(5000) }
       );
       if (histRes.ok) {
         const histJson = await histRes.json();
-        const closes: number[] = histJson?.data?.c ?? [];
-        if (Array.isArray(closes) && closes.length > 2) {
-          sparkline = downsample([...closes].reverse(), 28);
+        const tsArr: number[] = histJson?.data?.t ?? [];
+        const closeArr: number[] = histJson?.data?.c ?? [];
+        const pts: SparkPoint[] = [];
+        for (let i = 0; i < Math.min(tsArr.length, closeArr.length); i++) {
+          const t = Number(tsArr[i]);
+          const p = Number(closeArr[i]);
+          if (Number.isFinite(t) && Number.isFinite(p) && t >= sessionStart && t <= sessionEnd) {
+            pts.push({ time: t, price: p });
+          }
+        }
+        pts.sort((a, b) => a.time - b.time);
+        if (pts.length >= 1) {
+          sparkline = downsamplePoints(pts, 36);
         }
       }
     } catch {
-      // keep 2-point fallback sparkline
+      // keep single-point accurate position on X-axis
     }
 
     return {
@@ -507,6 +599,8 @@ async function fetchCnyesTxfIndicator(def: IndicatorDef): Promise<MarketIndicato
       change,
       changePercent,
       sparkline,
+      sessionStart,
+      sessionEnd,
       isLive: true,
       freshness,
       freshnessLabel,
@@ -521,7 +615,7 @@ async function fetchYahooIndicator(def: IndicatorDef): Promise<MarketIndicator> 
   const encoded = encodeURIComponent(def.symbol);
   try {
     const res = await fetch(
-      yahooUrl(`/v8/finance/chart/${encoded}?interval=15m&range=1d`),
+      yahooUrl(`/v8/finance/chart/${encoded}?interval=5m&range=1d`),
       { signal: AbortSignal.timeout(7000) }
     );
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -539,13 +633,40 @@ async function fetchYahooIndicator(def: IndicatorDef): Promise<MarketIndicator> 
     const change = price - prevClose;
     const changePercent = prevClose > 0 ? (change / prevClose) * 100 : 0;
 
+    const regularPeriod = meta.currentTradingPeriod?.regular;
+    const rawTs: number[] = result?.timestamp ?? [];
     const rawCloses: Array<number | null> =
       result?.indicators?.quote?.[0]?.close ?? [];
-    const cleanCloses = rawCloses.filter(
-      (v): v is number => typeof v === "number" && Number.isFinite(v)
+
+    const pts: SparkPoint[] = [];
+    for (let i = 0; i < Math.min(rawTs.length, rawCloses.length); i++) {
+      const p = rawCloses[i];
+      if (typeof p === "number" && Number.isFinite(p)) {
+        pts.push({ time: rawTs[i], price: p });
+      }
+    }
+
+    const fallbackStart = pts[0]?.time ?? (meta.regularMarketTime || Math.floor(Date.now() / 1000)) - 16200;
+    const fallbackEnd = Math.max(
+      pts[pts.length - 1]?.time ?? fallbackStart + 16200,
+      fallbackStart + 16200
     );
-    const sparkline =
-      cleanCloses.length > 2 ? downsample(cleanCloses, 28) : [prevClose, price];
+
+    const sessionStart =
+      typeof regularPeriod?.start === "number" ? regularPeriod.start : fallbackStart;
+    const sessionEnd =
+      typeof regularPeriod?.end === "number" && regularPeriod.end > sessionStart
+        ? regularPeriod.end
+        : fallbackEnd;
+
+    // 過濾出當前交易時段內的點，讓 X 軸忠實呈現開盤進度
+    const inSessionPts = pts.filter((p) => p.time >= sessionStart && p.time <= sessionEnd);
+    const finalPts =
+      inSessionPts.length >= 1
+        ? downsamplePoints(inSessionPts, 36)
+        : pts.length >= 1
+          ? downsamplePoints(pts, 36)
+          : [{ time: meta.regularMarketTime || sessionStart, price }];
 
     const { freshness, freshnessLabel, lastTradeTimeStr } = classifyFreshness(
       meta.marketState,
@@ -562,7 +683,9 @@ async function fetchYahooIndicator(def: IndicatorDef): Promise<MarketIndicator> 
       prevClose,
       change,
       changePercent,
-      sparkline,
+      sparkline: finalPts,
+      sessionStart,
+      sessionEnd,
       isLive: true,
       freshness,
       freshnessLabel,
@@ -573,12 +696,89 @@ async function fetchYahooIndicator(def: IndicatorDef): Promise<MarketIndicator> 
   }
 }
 
-/**
- * 嚴格按需讀取：只對使用者勾選的 selectedIds 發出 API 請求，未勾選的不讀取。
- */
+// =========================================================================
+// 模組層級記憶體快取 + sessionStorage 快取（切頁零重抓）
+// =========================================================================
+const CACHE_TTL_MS = 3 * 60_000; // 3 分鐘效期
+
+interface CachedIndicators {
+  key: string;
+  ts: number;
+  indicators: MarketIndicator[];
+  anyLive: boolean;
+  updatedAt: string;
+}
+
+interface CachedHeatmap {
+  ts: number;
+  sectors: TwSectorGroup[];
+  heatmapLive: boolean;
+  heatmapSourceLabel: string;
+  updatedAt: string;
+}
+
+let indicatorsMemCache: CachedIndicators | null = null;
+let heatmapMemCache: CachedHeatmap | null = null;
+
+function nowTimeStr(): string {
+  return new Date().toLocaleTimeString("zh-TW", {
+    hour12: false,
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+}
+
+export function getCachedDashboardMarket(selectedIds: string[]): {
+  indicators: MarketIndicator[] | null;
+  indicatorsLive: boolean;
+  sectors: TwSectorGroup[] | null;
+  heatmapLive: boolean;
+  heatmapSourceLabel: string;
+  updatedAt: string;
+  isFresh: boolean;
+} {
+  const key = selectedIds.join(",");
+  const now = Date.now();
+  const indFresh =
+    indicatorsMemCache !== null &&
+    indicatorsMemCache.key === key &&
+    now - indicatorsMemCache.ts < CACHE_TTL_MS;
+  const hmFresh =
+    heatmapMemCache !== null && now - heatmapMemCache.ts < CACHE_TTL_MS;
+
+  return {
+    indicators:
+      indicatorsMemCache && indicatorsMemCache.key === key
+        ? indicatorsMemCache.indicators
+        : null,
+    indicatorsLive: indicatorsMemCache?.anyLive ?? false,
+    sectors: heatmapMemCache?.sectors ?? null,
+    heatmapLive: heatmapMemCache?.heatmapLive ?? false,
+    heatmapSourceLabel: heatmapMemCache?.heatmapSourceLabel ?? "",
+    updatedAt: indicatorsMemCache?.updatedAt || heatmapMemCache?.updatedAt || "",
+    isFresh: indFresh && hmFresh,
+  };
+}
+
 export async function fetchSelectedIndicators(
-  selectedIds: string[]
-): Promise<{ indicators: MarketIndicator[]; anyLive: boolean }> {
+  selectedIds: string[],
+  forceRefresh = false
+): Promise<{ indicators: MarketIndicator[]; anyLive: boolean; updatedAt: string }> {
+  const key = selectedIds.join(",");
+  if (
+    !forceRefresh &&
+    indicatorsMemCache &&
+    indicatorsMemCache.key === key &&
+    Date.now() - indicatorsMemCache.ts < CACHE_TTL_MS
+  ) {
+    return {
+      indicators: indicatorsMemCache.indicators,
+      anyLive: indicatorsMemCache.anyLive,
+      updatedAt: indicatorsMemCache.updatedAt,
+    };
+  }
+
   const selectedDefs = selectedIds
     .map((id) => INDICATOR_CATALOG.find((d) => d.id === id))
     .filter((d): d is IndicatorDef => Boolean(d));
@@ -591,10 +791,11 @@ export async function fetchSelectedIndicators(
     )
   );
 
-  return {
-    indicators,
-    anyLive: indicators.some((i) => i.isLive),
-  };
+  const anyLive = indicators.some((i) => i.isLive);
+  const updatedAt = nowTimeStr();
+  indicatorsMemCache = { key, ts: Date.now(), indicators, anyLive, updatedAt };
+
+  return { indicators, anyLive, updatedAt };
 }
 
 function groupIntoSectors(tiles: TwStockTile[]): TwSectorGroup[] {
@@ -772,24 +973,49 @@ async function fetchTwseOpenApiQuotes(): Promise<{
   }
 }
 
-export async function fetchTaiwanHeatmap(): Promise<{
+export async function fetchTaiwanHeatmap(forceRefresh = false): Promise<{
   sectors: TwSectorGroup[];
   heatmapLive: boolean;
   heatmapSourceLabel: string;
+  updatedAt: string;
 }> {
+  if (
+    !forceRefresh &&
+    heatmapMemCache &&
+    Date.now() - heatmapMemCache.ts < CACHE_TTL_MS
+  ) {
+    return {
+      sectors: heatmapMemCache.sectors,
+      heatmapLive: heatmapMemCache.heatmapLive,
+      heatmapSourceLabel: heatmapMemCache.heatmapSourceLabel,
+      updatedAt: heatmapMemCache.updatedAt,
+    };
+  }
+
   let heatmapRes = await fetchTwseMisQuotes();
   if (!heatmapRes) {
     heatmapRes = await fetchTwseOpenApiQuotes();
   }
   const tiles = heatmapRes ? heatmapRes.tiles : buildFallbackTiles();
-  return {
-    sectors: groupIntoSectors(tiles),
-    heatmapLive: Boolean(heatmapRes?.live),
-    heatmapSourceLabel: heatmapRes?.label ?? "Demo 模擬行情",
+  const sectors = groupIntoSectors(tiles);
+  const heatmapLive = Boolean(heatmapRes?.live);
+  const heatmapSourceLabel = heatmapRes?.label ?? "Demo 模擬行情";
+  const updatedAt = nowTimeStr();
+
+  heatmapMemCache = {
+    ts: Date.now(),
+    sectors,
+    heatmapLive,
+    heatmapSourceLabel,
+    updatedAt,
   };
+
+  return { sectors, heatmapLive, heatmapSourceLabel, updatedAt };
 }
 
+// =========================================================================
 // 懸浮視窗個股細節快取（5 分鐘 TTL）
+// =========================================================================
 const hoverCache = new Map<string, { ts: number; data: StockHoverDetail }>();
 
 function pctReturn(current: number, past?: number): number | null {
@@ -810,28 +1036,45 @@ export async function fetchStockHoverDetail(
   const symbol = `${tile.code}.TW`;
   try {
     const [intradayRes, histRes] = await Promise.all([
-      fetch(yahooUrl(`/v8/finance/chart/${encodeURIComponent(symbol)}?interval=5m&range=1d`), {
-        signal: AbortSignal.timeout(6000),
-      }),
-      fetch(yahooUrl(`/v8/finance/chart/${encodeURIComponent(symbol)}?interval=1d&range=6mo`), {
-        signal: AbortSignal.timeout(6000),
-      }),
+      fetch(
+        yahooUrl(`/v8/finance/chart/${encodeURIComponent(symbol)}?interval=5m&range=1d`),
+        { signal: AbortSignal.timeout(6000) }
+      ),
+      fetch(
+        yahooUrl(`/v8/finance/chart/${encodeURIComponent(symbol)}?interval=1d&range=6mo`),
+        { signal: AbortSignal.timeout(6000) }
+      ),
     ]);
 
-    let intraday: number[] = [];
+    let intraday: SparkPoint[] = [];
     let prevClose = tile.prevClose;
     let high = tile.price;
     let low = tile.price;
+    const nowSec = Math.floor(Date.now() / 1000);
+    let sessionStart = nowSec - 16200;
+    let sessionEnd = nowSec;
 
     if (intradayRes.ok) {
       const iJson = await intradayRes.json();
       const iResult = iJson?.chart?.result?.[0];
+      const tsArr: number[] = iResult?.timestamp ?? [];
       const closes: Array<number | null> = iResult?.indicators?.quote?.[0]?.close ?? [];
-      const clean = closes.filter((v): v is number => typeof v === "number" && Number.isFinite(v));
-      if (clean.length > 1) {
-        intraday = downsample(clean, 32);
-        high = Math.max(...clean);
-        low = Math.min(...clean);
+      const pts: SparkPoint[] = [];
+      for (let i = 0; i < Math.min(tsArr.length, closes.length); i++) {
+        const v = closes[i];
+        if (typeof v === "number" && Number.isFinite(v)) {
+          pts.push({ time: tsArr[i], price: v });
+        }
+      }
+      const reg = iResult?.meta?.currentTradingPeriod?.regular;
+      if (typeof reg?.start === "number" && typeof reg?.end === "number") {
+        sessionStart = reg.start;
+        sessionEnd = reg.end;
+      }
+      if (pts.length >= 1) {
+        intraday = downsamplePoints(pts, 32);
+        high = Math.max(...pts.map((p) => p.price));
+        low = Math.min(...pts.map((p) => p.price));
       }
       if (typeof iResult?.meta?.chartPreviousClose === "number") {
         prevClose = iResult.meta.chartPreviousClose;
@@ -850,7 +1093,9 @@ export async function fetchStockHoverDetail(
       const hJson = await histRes.json();
       const hResult = hJson?.chart?.result?.[0];
       const closes: Array<number | null> = hResult?.indicators?.quote?.[0]?.close ?? [];
-      const clean = closes.filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+      const clean = closes.filter(
+        (v): v is number => typeof v === "number" && Number.isFinite(v)
+      );
       if (clean.length > 5) {
         const latest = tile.price || clean[clean.length - 1];
         const idx5 = Math.max(0, clean.length - 6);
@@ -868,7 +1113,9 @@ export async function fetchStockHoverDetail(
 
     const detail: StockHoverDetail = {
       code: tile.code,
-      intraday: intraday.length > 1 ? intraday : [prevClose, tile.price],
+      intraday: intraday.length >= 1 ? intraday : [{ time: sessionStart, price: tile.price }],
+      sessionStart,
+      sessionEnd,
       prevClose,
       high,
       low,
@@ -878,20 +1125,28 @@ export async function fetchStockHoverDetail(
     hoverCache.set(tile.code, { ts: Date.now(), data: detail });
     return detail;
   } catch {
-    // Deterministic realistic fallback sparkline & multi-period returns
     const seed = Number(tile.code) % 17;
     const base = tile.prevClose;
+    const nowSec = Math.floor(Date.now() / 1000);
+    const sessionStart = nowSec - 16200;
+    const sessionEnd = nowSec;
     const step = (tile.price - base) / 9;
-    const intraday = Array.from({ length: 10 }, (_, idx) => {
+    const intraday: SparkPoint[] = Array.from({ length: 10 }, (_, idx) => {
       const wave = Math.sin(idx * 0.9 + seed) * base * 0.004;
-      return idx === 9 ? tile.price : Number((base + step * idx + wave).toFixed(2));
+      const price = idx === 9 ? tile.price : Number((base + step * idx + wave).toFixed(2));
+      return {
+        time: Math.round(sessionStart + (idx / 9) * (sessionEnd - sessionStart)),
+        price,
+      };
     });
     const detail: StockHoverDetail = {
       code: tile.code,
       intraday,
+      sessionStart,
+      sessionEnd,
       prevClose: base,
-      high: Math.max(...intraday),
-      low: Math.min(...intraday),
+      high: Math.max(...intraday.map((p) => p.price)),
+      low: Math.min(...intraday.map((p) => p.price)),
       returns: {
         d1: tile.changePercent,
         d5: Number((tile.changePercent * 1.6 + ((seed % 5) - 2) * 0.7).toFixed(2)),

@@ -15,11 +15,13 @@ import {
   fetchSelectedIndicators,
   fetchStockHoverDetail,
   fetchTaiwanHeatmap,
+  getCachedDashboardMarket,
   INDICATOR_CATALOG,
   loadSelectedIndicatorIds,
   saveSelectedIndicatorIds,
   type MarketFreshness,
   type MarketIndicator,
+  type SparkPoint,
   type StockHoverDetail,
   type TwSectorGroup,
   type TwStockTile,
@@ -63,7 +65,6 @@ function getHeatmapTileStyle(pct: number): {
   border: string;
   text: string;
 } {
-  // 台股紅漲綠跌色系
   if (pct >= 3) {
     return {
       bg: "bg-rose-600/90 hover:bg-rose-600",
@@ -113,7 +114,6 @@ function getHeatmapTileStyle(pct: number): {
   };
 }
 
-// FinLab 風格：依台股產業市值配置 12 欄非對稱比例
 const SECTOR_GRID_SPAN: Record<string, string> = {
   半導體: "lg:col-span-6 lg:row-span-2",
   電子零組件: "lg:col-span-3",
@@ -124,15 +124,23 @@ const SECTOR_GRID_SPAN: Record<string, string> = {
   通信網路: "lg:col-span-3",
 };
 
+/**
+ * 依總開盤時間（sessionStart ~ sessionEnd）作為 X 軸 0% ~ 100% 範圍，
+ * 讓現有走勢如實繪製在對應的時間比例位置上，不會把少數資料點硬拉滿整張圖。
+ */
 function SparklineChart({
-  values,
+  points,
+  sessionStart,
+  sessionEnd,
   prevClose,
   isUp,
   isFlat,
   id,
-  heightClass = "h-8",
+  heightClass = "h-7",
 }: {
-  values: number[];
+  points: SparkPoint[];
+  sessionStart: number;
+  sessionEnd: number;
   prevClose: number;
   isUp: boolean;
   isFlat: boolean;
@@ -140,33 +148,44 @@ function SparklineChart({
   heightClass?: string;
 }) {
   const width = 140;
-  const height = 36;
+  const height = 34;
   const padY = 3;
 
-  const points = values.length >= 2 ? values : [prevClose, prevClose];
-  const minVal = Math.min(...points, prevClose);
-  const maxVal = Math.max(...points, prevClose);
-  const span = maxVal - minVal || 1;
+  const safePoints =
+    points.length >= 1 ? points : [{ time: sessionStart, price: prevClose }];
+  const prices = safePoints.map((p) => p.price);
+  const minVal = Math.min(...prices, prevClose);
+  const maxVal = Math.max(...prices, prevClose);
+  const spanY = maxVal - minVal || 1;
+  const spanT = Math.max(1, sessionEnd - sessionStart);
 
+  const toX = (t: number) => {
+    const ratio = Math.max(0, Math.min(1, (t - sessionStart) / spanT));
+    return ratio * width;
+  };
   const toY = (v: number) =>
-    height - padY - ((v - minVal) / span) * (height - padY * 2);
+    height - padY - ((v - minVal) / spanY) * (height - padY * 2);
 
-  const coords = points.map((v, idx) => ({
-    x: (idx / (points.length - 1)) * width,
-    y: toY(v),
+  const coords = safePoints.map((p) => ({
+    x: toX(p.time),
+    y: toY(p.price),
   }));
 
-  const linePath = coords
-    .map((p, idx) => `${idx === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`)
-    .join(" ");
-  const areaPath = `${linePath} L${width},${height} L0,${height} Z`;
+  const firstCoord = coords[0];
+  const lastCoord = coords[coords.length - 1];
+  const linePath =
+    coords.length >= 2
+      ? coords
+          .map((p, idx) => `${idx === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+          .join(" ")
+      : "";
+  const areaPath =
+    coords.length >= 2
+      ? `${linePath} L${lastCoord.x.toFixed(1)},${height} L${firstCoord.x.toFixed(1)},${height} Z`
+      : "";
   const prevY = toY(prevClose);
 
-  const strokeColor = isFlat
-    ? "#94a3b8"
-    : isUp
-      ? "#fb7185"
-      : "#34d399";
+  const strokeColor = isFlat ? "#94a3b8" : isUp ? "#fb7185" : "#34d399";
 
   return (
     <svg
@@ -177,10 +196,11 @@ function SparklineChart({
     >
       <defs>
         <linearGradient id={`grad-${id}`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={strokeColor} stopOpacity="0.28" />
+          <stop offset="0%" stopColor={strokeColor} stopOpacity="0.26" />
           <stop offset="100%" stopColor={strokeColor} stopOpacity="0.0" />
         </linearGradient>
       </defs>
+      {/* 總開盤時間底軸參考線（滿幅 100%） */}
       <line
         x1={0}
         y1={prevY}
@@ -190,14 +210,23 @@ function SparklineChart({
         strokeWidth="0.8"
         strokeDasharray="2.5 2.5"
       />
-      <path d={areaPath} fill={`url(#grad-${id})`} />
-      <path
-        d={linePath}
-        fill="none"
-        stroke={strokeColor}
-        strokeWidth="1.65"
-        strokeLinecap="round"
-        strokeLinejoin="round"
+      {areaPath && <path d={areaPath} fill={`url(#grad-${id})`} />}
+      {linePath && (
+        <path
+          d={linePath}
+          fill="none"
+          stroke={strokeColor}
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      )}
+      {/* 最新點位標記，盤中進度一目了然 */}
+      <circle
+        cx={lastCoord.x}
+        cy={lastCoord.y}
+        r="2.1"
+        fill={strokeColor}
       />
     </svg>
   );
@@ -215,16 +244,14 @@ function IndicatorCard({ item }: { item: MarketIndicator }) {
       : "bg-emerald-500/15 text-emerald-300";
 
   return (
-    <div className="flex flex-col justify-between rounded-xl border border-slate-800/90 bg-slate-900/75 px-3 py-2.5 transition hover:border-slate-700">
-      <div className="flex items-center justify-between gap-1.5">
-        <div className="min-w-0">
-          <div className="truncate text-xs font-semibold text-slate-100">
-            {item.name}
-          </div>
+    <div className="flex flex-col justify-between rounded-xl border border-slate-800/90 bg-slate-900/75 px-2.5 py-2 transition hover:border-slate-700">
+      <div className="flex items-center justify-between gap-1">
+        <div className="truncate text-[11px] font-semibold text-slate-100">
+          {item.name}
         </div>
         <span
           title={item.lastTradeTimeStr}
-          className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-medium leading-none ${getFreshnessPillClass(item.freshness)}`}
+          className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 text-[9px] font-medium leading-none ${getFreshnessPillClass(item.freshness)}`}
         >
           {item.freshness === "live" && (
             <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
@@ -233,26 +260,28 @@ function IndicatorCard({ item }: { item: MarketIndicator }) {
         </span>
       </div>
 
-      <div className="mt-1.5 flex items-baseline justify-between gap-1.5">
-        <div className="font-mono text-base font-bold tracking-tight text-white tabular-nums">
+      <div className="mt-1 flex items-baseline justify-between gap-1">
+        <div className="truncate font-mono text-sm font-bold tracking-tight text-white tabular-nums">
           {formatPrice(item.price)}
         </div>
         <span
-          className={`inline-flex items-center rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums ${toneBadge}`}
+          className={`shrink-0 rounded px-1 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${toneBadge}`}
         >
-          {isUp ? "▲" : isDown ? "▼" : "—"}{" "}
+          {isUp ? "▲" : isDown ? "▼" : ""}
           {formatSignedPercent(item.changePercent)}
         </span>
       </div>
 
-      <div className="mt-1.5">
+      <div className="mt-1">
         <SparklineChart
           id={`ind-${item.id}`}
-          values={item.sparkline}
+          points={item.sparkline}
+          sessionStart={item.sessionStart}
+          sessionEnd={item.sessionEnd}
           prevClose={item.prevClose}
           isUp={isUp}
           isFlat={isFlat}
-          heightClass="h-8"
+          heightClass="h-7"
         />
       </div>
     </div>
@@ -267,48 +296,49 @@ export function LiveMarketSection({
   );
   const [showSettings, setShowSettings] = useState(false);
 
-  const [indicators, setIndicators] = useState<MarketIndicator[]>([]);
-  const [indicatorsLive, setIndicatorsLive] = useState(false);
-  const [sectors, setSectors] = useState<TwSectorGroup[]>([]);
-  const [heatmapLive, setHeatmapLive] = useState(false);
-  const [heatmapSourceLabel, setHeatmapSourceLabel] = useState("載入中");
-  const [updatedAt, setUpdatedAt] = useState<string>("");
+  // 初始化時優先從記憶體快取還原，切分頁零閃爍、不重複抓取
+  const initialCache = useMemo(
+    () => getCachedDashboardMarket(selectedIds),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
+
+  const [indicators, setIndicators] = useState<MarketIndicator[]>(
+    initialCache.indicators ?? []
+  );
+  const [indicatorsLive, setIndicatorsLive] = useState(
+    initialCache.indicatorsLive
+  );
+  const [sectors, setSectors] = useState<TwSectorGroup[]>(
+    initialCache.sectors ?? []
+  );
+  const [heatmapLive, setHeatmapLive] = useState(initialCache.heatmapLive);
+  const [updatedAt, setUpdatedAt] = useState<string>(initialCache.updatedAt);
   const [refreshing, setRefreshing] = useState(false);
 
   // Floating Hover Popover state
   const [hoveredTile, setHoveredTile] = useState<TwStockTile | null>(null);
-  const [hoverPos, setHoverPos] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [hoverPos, setHoverPos] = useState<{ x: number; y: number }>({
+    x: 0,
+    y: 0,
+  });
   const [hoverDetail, setHoverDetail] = useState<StockHoverDetail | null>(null);
   const [hoverLoading, setHoverLoading] = useState(false);
   const hoverTimerRef = useRef<number | null>(null);
 
-  const loadIndicatorsOnly = useCallback(async (ids: string[]) => {
-    const res = await fetchSelectedIndicators(ids);
-    setIndicators(res.indicators);
-    setIndicatorsLive(res.anyLive);
-  }, []);
-
   const loadAllMarket = useCallback(
-    async (ids: string[]) => {
+    async (ids: string[], forceRefresh = false) => {
       setRefreshing(true);
       try {
         const [indRes, hmRes] = await Promise.all([
-          fetchSelectedIndicators(ids),
-          fetchTaiwanHeatmap(),
+          fetchSelectedIndicators(ids, forceRefresh),
+          fetchTaiwanHeatmap(forceRefresh),
         ]);
         setIndicators(indRes.indicators);
         setIndicatorsLive(indRes.anyLive);
         setSectors(hmRes.sectors);
         setHeatmapLive(hmRes.heatmapLive);
-        setHeatmapSourceLabel(hmRes.heatmapSourceLabel);
-        setUpdatedAt(
-          new Date().toLocaleTimeString("zh-TW", {
-            hour12: false,
-            hour: "2-digit",
-            minute: "2-digit",
-            second: "2-digit",
-          })
-        );
+        setUpdatedAt(indRes.updatedAt || hmRes.updatedAt);
       } finally {
         setRefreshing(false);
       }
@@ -316,19 +346,40 @@ export function LiveMarketSection({
     []
   );
 
-  // 初次載入與每 60 秒自動刷新（僅讀取已選指標）
+  // 初次載入或變更已選指標時：若有有效快取則直接使用，否則抓取
   useEffect(() => {
-    void loadAllMarket(selectedIds);
-    const timer = window.setInterval(() => {
-      void loadAllMarket(selectedIds);
-    }, 60_000);
-    return () => window.clearInterval(timer);
-  }, [loadAllMarket, selectedIds]);
+    const cached = getCachedDashboardMarket(selectedIds);
+    if (cached.isFresh && cached.indicators && cached.sectors) {
+      setIndicators(cached.indicators);
+      setIndicatorsLive(cached.indicatorsLive);
+      setSectors(cached.sectors);
+      setHeatmapLive(cached.heatmapLive);
+      setUpdatedAt(cached.updatedAt);
+      return;
+    }
+    void loadAllMarket(selectedIds, false);
+  }, [selectedIds, loadAllMarket]);
+
+  // 智慧更新：網頁閒置/切換至別的分頁時不輪詢；切回本分頁且資料過期 (>3分) 才更新
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        const cached = getCachedDashboardMarket(selectedIds);
+        if (!cached.isFresh) {
+          void loadAllMarket(selectedIds, false);
+        }
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, [selectedIds, loadAllMarket]);
 
   function toggleIndicatorId(id: string) {
     setSelectedIds((prev) => {
       const exists = prev.includes(id);
-      if (exists && prev.length <= 1) return prev; // 至少保留 1 個
+      if (exists && prev.length <= 1) return prev;
       const next = exists ? prev.filter((x) => x !== id) : [...prev, id];
       saveSelectedIndicatorIds(next);
       return next;
@@ -339,14 +390,12 @@ export function LiveMarketSection({
     const next = [...DEFAULT_SELECTED_INDICATOR_IDS];
     saveSelectedIndicatorIds(next);
     setSelectedIds(next);
-    void loadIndicatorsOnly(next);
   }
 
   function handleSelectAllIndicators() {
     const next = INDICATOR_CATALOG.map((d) => d.id);
     saveSelectedIndicatorIds(next);
     setSelectedIds(next);
-    void loadIndicatorsOnly(next);
   }
 
   function handleTileMouseEnter(
@@ -404,10 +453,11 @@ export function LiveMarketSection({
   }, [hoveredTile, sectors]);
 
   const categories = ["台股", "美股", "亞股", "能源", "避險", "匯率"] as const;
+  const isLiveConnected = indicatorsLive || heatmapLive;
 
   return (
     <section className="space-y-4 rounded-2xl border border-slate-800/90 bg-slate-900/45 p-4 sm:p-5">
-      {/* Header: 明確標示「即時市場資訊」 */}
+      {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 pb-3">
         <div className="flex flex-wrap items-center gap-2.5">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
@@ -419,47 +469,55 @@ export function LiveMarketSection({
           </h2>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
-          {updatedAt && (
-            <span className="hidden rounded-md border border-slate-800 bg-slate-950/70 px-2.5 py-1 text-[11px] text-slate-400 sm:inline-flex sm:items-center sm:gap-1.5">
-              <Activity className="h-3 w-3 text-sky-400" />
-              {indicatorsLive || heatmapLive
-                ? `即時連線 (${heatmapSourceLabel})`
-                : "Demo 擬真行情"}
-              <span className="text-slate-600">·</span>
-              <span>{updatedAt}</span>
-            </span>
-          )}
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          {/* 合併為單一按鈕：平時顯示「即時連線 hh:mm:ss」，懸停切換為「更新行情」 */}
+          <button
+            type="button"
+            onClick={() => void loadAllMarket(selectedIds, true)}
+            disabled={refreshing}
+            className="group inline-flex min-w-[144px] items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-amber-500/60 hover:bg-slate-800 hover:text-amber-300 disabled:opacity-60"
+          >
+            {refreshing ? (
+              <>
+                <RefreshCw className="h-3.5 w-3.5 animate-spin text-amber-400" />
+                <span>更新行情中...</span>
+              </>
+            ) : (
+              <>
+                <span className="inline-flex items-center gap-1.5 group-hover:hidden">
+                  <Activity
+                    className={`h-3.5 w-3.5 ${isLiveConnected ? "text-emerald-400" : "text-slate-400"}`}
+                  />
+                  <span className="font-mono tabular-nums">
+                    {isLiveConnected ? "即時連線" : "模擬行情"}{" "}
+                    {updatedAt || "--:--:--"}
+                  </span>
+                </span>
+                <span className="hidden items-center gap-1.5 group-hover:inline-flex">
+                  <RefreshCw className="h-3.5 w-3.5 text-amber-400" />
+                  <span>更新行情</span>
+                </span>
+              </>
+            )}
+          </button>
 
           <button
             type="button"
             onClick={() => setShowSettings(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-medium text-slate-200 transition hover:border-amber-500/60 hover:text-amber-300"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-amber-500/60 hover:text-amber-300"
           >
             <Settings2 className="h-3.5 w-3.5" />
-            指標設定 ({selectedIds.length}/{INDICATOR_CATALOG.length})
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void loadAllMarket(selectedIds)}
-            disabled={refreshing}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-medium text-slate-200 transition hover:border-slate-600 hover:bg-slate-800 disabled:opacity-50"
-          >
-            <RefreshCw
-              className={`h-3.5 w-3.5 ${refreshing ? "animate-spin text-amber-400" : ""}`}
-            />
-            更新行情
+            指標設定
           </button>
         </div>
       </div>
 
-      {/* Part 1: 主要指標變化（1920x1080 一次顯示 10 個：5欄 x 2列） */}
+      {/* Part 1: 主要指標變化（1920x1080 單列一次顯示 10 個：2xl:grid-cols-10） */}
       <div>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-300">
             <BarChart3 className="h-3.5 w-3.5 text-amber-400" />
-            主要指標變化（ChartQ 視圖 · 僅讀取已勾選項目）
+            主要指標變化
           </div>
           <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-500">
             <span className="inline-flex items-center gap-1">
@@ -468,26 +526,26 @@ export function LiveMarketSection({
             </span>
             <span className="inline-flex items-center gap-1">
               <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
-              盤前/盤後
+              今日收 / 盤前後
             </span>
             <span className="inline-flex items-center gap-1">
               <span className="h-1.5 w-1.5 rounded-full bg-slate-500" />
-              前日收盤（休市/時差）
+              前日收盤
             </span>
           </div>
         </div>
 
         {indicators.length === 0 ? (
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-10">
             {Array.from({ length: Math.min(selectedIds.length, 10) }).map((_, i) => (
               <div
                 key={i}
-                className="h-28 animate-pulse rounded-xl border border-slate-800 bg-slate-900/60"
+                className="h-24 animate-pulse rounded-xl border border-slate-800 bg-slate-900/60"
               />
             ))}
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-10">
             {indicators.map((ind) => (
               <IndicatorCard key={ind.id} item={ind} />
             ))}
@@ -500,7 +558,7 @@ export function LiveMarketSection({
         <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-300">
             <Flame className="h-3.5 w-3.5 text-rose-400" />
-            台股即時產業熱力圖（依產業市值比例排布）
+            台股即時產業熱力圖
           </div>
 
           <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-400">
@@ -526,7 +584,8 @@ export function LiveMarketSection({
             {sectors.map((group) => {
               const secUp = group.weightedChangePercent > 0.005;
               const secDown = group.weightedChangePercent < -0.005;
-              const spanClass = SECTOR_GRID_SPAN[group.sector] || "lg:col-span-4";
+              const spanClass =
+                SECTOR_GRID_SPAN[group.sector] || "lg:col-span-4";
               const isLargest = group.sector === "半導體";
 
               return (
@@ -579,7 +638,11 @@ export function LiveMarketSection({
                             flexBasis: `${basisPct}%`,
                           }}
                           className={`flex flex-col items-center justify-center rounded-lg border px-2 py-2 text-center transition ${
-                            isMega ? "min-h-[112px]" : isLargest ? "min-h-[68px]" : "min-h-[58px]"
+                            isMega
+                              ? "min-h-[112px]"
+                              : isLargest
+                                ? "min-h-[68px]"
+                                : "min-h-[58px]"
                           } ${style.bg} ${style.border} ${style.text}`}
                         >
                           <span
@@ -610,7 +673,7 @@ export function LiveMarketSection({
         )}
       </div>
 
-      {/* FinLab 風格：個股懸浮詳細視窗 */}
+      {/* 個股懸浮詳細視窗 */}
       {hoveredTile && (
         <div
           style={{ left: hoverPos.x, top: hoverPos.y }}
@@ -648,7 +711,6 @@ export function LiveMarketSection({
             </div>
           </div>
 
-          {/* 當日股價走勢 */}
           <div className="mt-2.5">
             <div className="mb-1 flex items-center justify-between text-[10px] text-slate-400">
               <span>當日股價走勢</span>
@@ -668,7 +730,9 @@ export function LiveMarketSection({
               <div className="rounded-lg bg-slate-900/70 px-2 py-1.5">
                 <SparklineChart
                   id={`hover-${hoveredTile.code}`}
-                  values={hoverDetail.intraday}
+                  points={hoverDetail.intraday}
+                  sessionStart={hoverDetail.sessionStart}
+                  sessionEnd={hoverDetail.sessionEnd}
                   prevClose={hoverDetail.prevClose}
                   isUp={hoveredTile.changePercent > 0}
                   isFlat={Math.abs(hoveredTile.changePercent) < 0.005}
@@ -678,7 +742,6 @@ export function LiveMarketSection({
             )}
           </div>
 
-          {/* 各日期區間漲跌 */}
           {hoverDetail && (
             <div className="mt-2.5">
               <div className="mb-1 text-[10px] text-slate-400">各期間漲跌幅</div>
@@ -716,7 +779,6 @@ export function LiveMarketSection({
             </div>
           )}
 
-          {/* 同產業相關個股走勢 */}
           {peerStocks.length > 0 && (
             <div className="mt-2.5 border-t border-slate-800/80 pt-2">
               <div className="mb-1 text-[10px] text-slate-400">
@@ -766,7 +828,7 @@ export function LiveMarketSection({
                   主要指標顯示設定
                 </h3>
                 <p className="mt-0.5 text-xs text-slate-400">
-                  僅對已勾選的指標發送資料請求；建議選擇 10 項以符合 1920×1080 雙列最佳排版。
+                  僅對已勾選的指標發送資料請求；1920×1080 螢幕單列可同時顯示 10 項指標。
                 </p>
               </div>
               <button
@@ -841,7 +903,7 @@ export function LiveMarketSection({
                   onClick={handleSelectAllIndicators}
                   className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
                 >
-                  全部選取 ({INDICATOR_CATALOG.length})
+                  全部選取
                 </button>
               </div>
               <button
@@ -849,7 +911,7 @@ export function LiveMarketSection({
                 onClick={() => setShowSettings(false)}
                 className="rounded-lg bg-amber-500 px-4 py-1.5 text-xs font-semibold text-slate-950 hover:bg-amber-400"
               >
-                完成（已選 {selectedIds.length} 項）
+                完成
               </button>
             </div>
           </div>

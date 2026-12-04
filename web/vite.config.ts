@@ -29,6 +29,11 @@ export default defineConfig({
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api\/twse-open/, ''),
       },
+      '/api/tpex-open': {
+        target: 'https://www.tpex.org.tw/openapi',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api\/tpex-open/, ''),
+      },
       '/api/cnyes-ws': {
         target: 'https://ws.api.cnyes.com',
         changeOrigin: true,

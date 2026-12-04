@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import {
   fetchStockWatchData,
+  getCachedWatchlistSnapshot,
   loadWatchlist,
   resolveStockSymbol,
   saveWatchlist,
@@ -51,12 +52,16 @@ function fmtSigned(v: number, digits = 2): string {
 
 function IntradaySvgChart({
   points,
+  sessionStart,
+  sessionEnd,
   prevClose,
   isUp,
   isFlat,
   id,
 }: {
   points: IntradayPoint[];
+  sessionStart: number;
+  sessionEnd: number;
   prevClose: number;
   isUp: boolean;
   isFlat: boolean;
@@ -71,12 +76,9 @@ function IntradaySvgChart({
   const padY = 6;
 
   const series =
-    points.length >= 2
+    points.length >= 1
       ? points
-      : [
-          { time: 0, price: prevClose, volume: 0, vwap: prevClose },
-          { time: 1, price: prevClose, volume: 0, vwap: prevClose },
-        ];
+      : [{ time: sessionStart, price: prevClose, volume: 0, vwap: prevClose }];
 
   const allPrices = series.flatMap((p) => [p.price, p.vwap]);
   allPrices.push(prevClose);
@@ -84,23 +86,40 @@ function IntradaySvgChart({
   const maxP = Math.max(...allPrices);
   const spanP = maxP - minP || 1;
   const maxVol = Math.max(...series.map((p) => p.volume), 1);
+  const spanT = Math.max(1, sessionEnd - sessionStart);
 
-  const toX = (idx: number) =>
-    padX + (idx / Math.max(1, series.length - 1)) * (W - padX * 2);
+  const toX = (t: number) => {
+    const ratio = Math.max(0, Math.min(1, (t - sessionStart) / spanT));
+    return padX + ratio * (W - padX * 2);
+  };
   const toY = (p: number) =>
     priceH - padY - ((p - minP) / spanP) * (priceH - padY * 2);
 
-  const pricePath = series
-    .map((p, i) => `${i === 0 ? "M" : "L"}${toX(i).toFixed(1)},${toY(p.price).toFixed(1)}`)
-    .join(" ");
-  const vwapPath = series
-    .map((p, i) => `${i === 0 ? "M" : "L"}${toX(i).toFixed(1)},${toY(p.vwap).toFixed(1)}`)
-    .join(" ");
-  const areaPath = `${pricePath} L${toX(series.length - 1).toFixed(1)},${priceH} L${toX(0).toFixed(1)},${priceH} Z`;
+  const firstX = toX(series[0].time);
+  const lastPt = series[series.length - 1];
+  const lastX = toX(lastPt.time);
+  const lastY = toY(lastPt.price);
+
+  const pricePath =
+    series.length >= 2
+      ? series
+          .map((p, i) => `${i === 0 ? "M" : "L"}${toX(p.time).toFixed(1)},${toY(p.price).toFixed(1)}`)
+          .join(" ")
+      : "";
+  const vwapPath =
+    series.length >= 2
+      ? series
+          .map((p, i) => `${i === 0 ? "M" : "L"}${toX(p.time).toFixed(1)},${toY(p.vwap).toFixed(1)}`)
+          .join(" ")
+      : "";
+  const areaPath =
+    series.length >= 2
+      ? `${pricePath} L${lastX.toFixed(1)},${priceH} L${firstX.toFixed(1)},${priceH} Z`
+      : "";
   const prevY = toY(prevClose);
 
   const strokeColor = isFlat ? "#94a3b8" : isUp ? "#fb7185" : "#34d399";
-  const barW = Math.max(2, (W - padX * 2) / series.length - 1.5);
+  const barW = Math.max(2, Math.min(5, (W - padX * 2) / 54));
 
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="h-[152px] w-full">
@@ -116,7 +135,7 @@ function IntradaySvgChart({
       <line x1={0} y1={priceH / 2} x2={W} y2={priceH / 2} stroke="#1e293b" strokeWidth="0.8" />
       <line x1={0} y1={priceH} x2={W} y2={priceH} stroke="#334155" strokeWidth="0.8" />
 
-      {/* Prev Close Reference Line */}
+      {/* Prev Close Reference Line (100% session width) */}
       <line
         x1={0}
         y1={prevY}
@@ -128,30 +147,37 @@ function IntradaySvgChart({
       />
 
       {/* Area & Price Curve */}
-      <path d={areaPath} fill={`url(#intra-${id})`} />
-      <path
-        d={pricePath}
-        fill="none"
-        stroke={strokeColor}
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
+      {areaPath && <path d={areaPath} fill={`url(#intra-${id})`} />}
+      {pricePath && (
+        <path
+          d={pricePath}
+          fill="none"
+          stroke={strokeColor}
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      )}
 
       {/* VWAP Line */}
-      <path
-        d={vwapPath}
-        fill="none"
-        stroke="#f59e0b"
-        strokeWidth="1.1"
-        strokeDasharray="2.5 2"
-        opacity="0.85"
-      />
+      {vwapPath && (
+        <path
+          d={vwapPath}
+          fill="none"
+          stroke="#f59e0b"
+          strokeWidth="1.1"
+          strokeDasharray="2.5 2"
+          opacity="0.85"
+        />
+      )}
 
-      {/* Volume Bars */}
+      {/* Current Price Dot */}
+      <circle cx={lastX} cy={lastY} r="2.6" fill={strokeColor} />
+
+      {/* Volume Bars positioned by actual timestamp */}
       {series.map((p, i) => {
         const h = (p.volume / maxVol) * volH;
-        const x = toX(i) - barW / 2;
+        const x = toX(p.time) - barW / 2;
         const barUp = i === 0 ? p.price >= prevClose : p.price >= series[i - 1].price;
         return (
           <rect
@@ -389,6 +415,8 @@ function StockWatchCard({
             <IntradaySvgChart
               id={data.code}
               points={data.intraday}
+              sessionStart={data.sessionStart}
+              sessionEnd={data.sessionEnd}
               prevClose={data.prevClose}
               isUp={isUp}
               isFlat={isFlat}
@@ -550,21 +578,28 @@ export function StockWatchlistPage({
   const [adding, setAdding] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const [stockDataMap, setStockDataMap] = useState<Record<string, StockWatchData>>({});
+  const [stockDataMap, setStockDataMap] = useState<Record<string, StockWatchData>>(
+    () => getCachedWatchlistSnapshot(watchlist, timeframe, showChips).map
+  );
   const [loadingAll, setLoadingAll] = useState(false);
-  const [updatedAt, setUpdatedAt] = useState<string>("");
+  const [updatedAt, setUpdatedAt] = useState<string>(
+    () => getCachedWatchlistSnapshot(watchlist, timeframe, showChips).updatedAt
+  );
 
   const loadAllStocks = useCallback(
     async (
       list: WatchlistEntry[],
       tf: TechnicalTimeframe,
-      withChips: boolean
+      withChips: boolean,
+      forceRefresh = false
     ) => {
       if (list.length === 0) return;
       setLoadingAll(true);
       try {
         const results = await Promise.all(
-          list.map((entry) => fetchStockWatchData(entry, tf, withChips))
+          list.map((entry) =>
+            fetchStockWatchData(entry, tf, withChips, forceRefresh)
+          )
         );
         const nextMap: Record<string, StockWatchData> = {};
         for (const r of results) {
@@ -602,12 +637,32 @@ export function StockWatchlistPage({
     })();
   }, [externalStockToAdd, onExternalStockHandled]);
 
+  // 切換分頁或條件時優先讀快取，快取有效則零請求；過期或缺資料才抓
   useEffect(() => {
-    void loadAllStocks(watchlist, timeframe, showChips);
-    const timer = window.setInterval(() => {
-      void loadAllStocks(watchlist, timeframe, showChips);
-    }, 60_000);
-    return () => window.clearInterval(timer);
+    const snap = getCachedWatchlistSnapshot(watchlist, timeframe, showChips);
+    if (Object.keys(snap.map).length > 0) {
+      setStockDataMap(snap.map);
+      if (snap.updatedAt) setUpdatedAt(snap.updatedAt);
+    }
+    if (!snap.allFresh) {
+      void loadAllStocks(watchlist, timeframe, showChips, false);
+    }
+  }, [watchlist, timeframe, showChips, loadAllStocks]);
+
+  // 網頁閒置不自動更新；切回瀏覽器分頁且快取過期 (>3分) 才更新
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        const snap = getCachedWatchlistSnapshot(watchlist, timeframe, showChips);
+        if (!snap.allFresh) {
+          void loadAllStocks(watchlist, timeframe, showChips, false);
+        }
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
   }, [watchlist, timeframe, showChips, loadAllStocks]);
 
   async function handleAddStock(e: React.FormEvent) {
@@ -712,7 +767,7 @@ export function StockWatchlistPage({
             {/* 更新按鈕 */}
             <button
               type="button"
-              onClick={() => void loadAllStocks(watchlist, timeframe, showChips)}
+              onClick={() => void loadAllStocks(watchlist, timeframe, showChips, true)}
               disabled={loadingAll}
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-50"
             >

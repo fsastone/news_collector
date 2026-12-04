@@ -112,7 +112,7 @@ export function App() {
     <div className="min-h-screen bg-slate-950 text-slate-100">
       {/* Top Navigation */}
       <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur">
-        <div className="mx-auto flex max-w-[1760px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+        <div className="mx-auto flex max-w-[1860px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/30">
               <Globe className="h-5 w-5" />
@@ -214,7 +214,7 @@ export function App() {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto max-w-[1760px] px-4 py-6 sm:px-6">
+      <main className="mx-auto max-w-[1860px] px-4 py-6 sm:px-6">
         {authError && (
           <div className="mb-5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-300">
             {authError}

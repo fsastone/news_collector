@@ -1,4 +1,9 @@
-import { yahooUrl, type MarketFreshness } from "./marketData";
+import {
+  tpexOpenUrl,
+  twseOpenUrl,
+  yahooUrl,
+  type MarketFreshness,
+} from "./marketData";
 
 export type ChartMode = "intraday" | "technical";
 export type TechnicalTimeframe = "3m" | "6m" | "1y" | "3y";
@@ -47,10 +52,12 @@ export interface StockWatchData {
   open: number;
   high: number;
   low: number;
-  totalVolume: number; // 股數
+  totalVolume: number;
   freshness: MarketFreshness;
   freshnessLabel: string;
   intraday: IntradayPoint[];
+  sessionStart: number;
+  sessionEnd: number;
   candles: CandlePoint[];
   indicators: {
     rsi14: number | null;
@@ -73,41 +80,45 @@ export const DEFAULT_WATCHLIST: WatchlistEntry[] = [
   { symbol: "2603.TW", name: "長榮" },
 ];
 
-export const KNOWN_TW_NAMES: Record<string, string> = {
-  "8358": "金居",
-  "2330": "台積電",
-  "2454": "聯發科",
-  "2317": "鴻海",
-  "2382": "廣達",
-  "2308": "台達電",
-  "6505": "台塑化",
-  "1301": "台塑",
-  "1303": "南亞",
-  "1326": "台化",
-  "2603": "長榮",
-  "2609": "陽明",
-  "2615": "萬海",
-  "2881": "富邦金",
-  "2882": "國泰金",
-  "2891": "中信金",
-  "3711": "日月光",
-  "2303": "聯電",
-  "3034": "聯詠",
-  "2379": "瑞昱",
-  "3661": "世芯-KY",
-  "3443": "創意",
-  "2345": "智邦",
-  "2383": "台光電",
-  "3017": "奇鋐",
-  "2327": "國巨",
-  "3037": "欣興",
-  "3231": "緯創",
-  "2357": "華碩",
-  "2412": "中華電",
-  "2002": "中鋼",
+export const KNOWN_TW_NAMES: Record<string, { name: string; market: "TW" | "TWO" }> = {
+  "8358": { name: "金居", market: "TWO" },
+  "2330": { name: "台積電", market: "TW" },
+  "2454": { name: "聯發科", market: "TW" },
+  "2317": { name: "鴻海", market: "TW" },
+  "2382": { name: "廣達", market: "TW" },
+  "2308": { name: "台達電", market: "TW" },
+  "6505": { name: "台塑化", market: "TW" },
+  "1301": { name: "台塑", market: "TW" },
+  "1303": { name: "南亞", market: "TW" },
+  "1326": { name: "台化", market: "TW" },
+  "2603": { name: "長榮", market: "TW" },
+  "2609": { name: "陽明", market: "TW" },
+  "2615": { name: "萬海", market: "TW" },
+  "2881": { name: "富邦金", market: "TW" },
+  "2882": { name: "國泰金", market: "TW" },
+  "2891": { name: "中信金", market: "TW" },
+  "3711": { name: "日月光投控", market: "TW" },
+  "2303": { name: "聯電", market: "TW" },
+  "3034": { name: "聯詠", market: "TW" },
+  "2379": { name: "瑞昱", market: "TW" },
+  "3661": { name: "世芯-KY", market: "TW" },
+  "3443": { name: "創意", market: "TW" },
+  "2345": { name: "智邦", market: "TW" },
+  "2383": { name: "台光電", market: "TW" },
+  "3017": { name: "奇鋐", market: "TW" },
+  "2327": { name: "國巨", market: "TW" },
+  "3037": { name: "欣興", market: "TW" },
+  "3231": { name: "緯創", market: "TW" },
+  "2357": { name: "華碩", market: "TW" },
+  "2412": { name: "中華電", market: "TW" },
+  "2002": { name: "中鋼", market: "TW" },
 };
 
 const WATCHLIST_STORAGE_KEY = "news_collector_stock_watchlist_v1";
+const TW_DIR_STORAGE_KEY = "news_collector_tw_stock_directory_v1";
+const TW_DIR_TTL_MS = 7 * 24 * 3600_000; // 7 天更新一次官方中文名字典
+const STOCK_CACHE_TTL_MS = 3 * 60_000; // 個股報價 3 分鐘記憶體快取
+
 const PROXY_BASE =
   (import.meta.env.VITE_MARKET_PROXY_URL as string | undefined)?.replace(/\/$/, "") || "";
 
@@ -144,8 +155,107 @@ export function extractStockCode(symbol: string): string {
   return symbol.replace(/\.(TW|TWO)$/i, "").toUpperCase();
 }
 
+// =========================================================================
+// 官方上市 (TWSE) + 上櫃 (TPEx) 中文名稱對照資料庫（localStorage 7 天快取）
+// =========================================================================
+type TwStockDir = Record<string, { name: string; market: "TW" | "TWO" }>;
+let twDirectoryMem: TwStockDir | null = null;
+let twDirectoryPromise: Promise<TwStockDir> | null = null;
+
+async function loadTaiwanStockDirectory(): Promise<TwStockDir> {
+  if (twDirectoryMem) return twDirectoryMem;
+
+  // 1. 先檢查 localStorage 7 天快取
+  try {
+    const raw = localStorage.getItem(TW_DIR_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { ts: number; data: TwStockDir };
+      if (parsed?.data && Date.now() - parsed.ts < TW_DIR_TTL_MS) {
+        twDirectoryMem = { ...KNOWN_TW_NAMES, ...parsed.data };
+        return twDirectoryMem;
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  if (twDirectoryPromise) return twDirectoryPromise;
+
+  // 2. 平行向證交所與櫃買中心 OpenAPI 取得完整中文名稱對照表
+  twDirectoryPromise = (async () => {
+    const dir: TwStockDir = { ...KNOWN_TW_NAMES };
+    const [twseRes, tpexRes] = await Promise.allSettled([
+      fetch(twseOpenUrl("/v1/exchangeReport/STOCK_DAY_ALL"), {
+        signal: AbortSignal.timeout(8000),
+      }),
+      fetch(tpexOpenUrl("/v1/tpex_mainboard_quotes"), {
+        signal: AbortSignal.timeout(8000),
+      }),
+    ]);
+
+    let fetchedCount = 0;
+
+    if (twseRes.status === "fulfilled" && twseRes.value.ok) {
+      try {
+        const rows: Array<{ Code?: string; Name?: string }> =
+          await twseRes.value.json();
+        if (Array.isArray(rows)) {
+          for (const r of rows) {
+            const code = r.Code?.trim();
+            const name = r.Name?.trim();
+            if (code && name) {
+              dir[code] = { name, market: "TW" };
+              fetchedCount++;
+            }
+          }
+        }
+      } catch {
+        // ignore parse error
+      }
+    }
+
+    if (tpexRes.status === "fulfilled" && tpexRes.value.ok) {
+      try {
+        const rows: Array<{
+          SecuritiesCompanyCode?: string;
+          CompanyName?: string;
+        }> = await tpexRes.value.json();
+        if (Array.isArray(rows)) {
+          for (const r of rows) {
+            const code = r.SecuritiesCompanyCode?.trim();
+            const name = r.CompanyName?.trim();
+            if (code && name) {
+              dir[code] = { name, market: "TWO" };
+              fetchedCount++;
+            }
+          }
+        }
+      } catch {
+        // ignore parse error
+      }
+    }
+
+    twDirectoryMem = dir;
+    if (fetchedCount > 100) {
+      try {
+        localStorage.setItem(
+          TW_DIR_STORAGE_KEY,
+          JSON.stringify({ ts: Date.now(), data: dir })
+        );
+      } catch {
+        // ignore storage quota errors
+      }
+    }
+    twDirectoryPromise = null;
+    return dir;
+  })();
+
+  return twDirectoryPromise;
+}
+
 /**
- * 若使用者只輸入 4~6 碼台股代號（如 8358 或 2330），自動嘗試 .TW 與 .TWO
+ * 智慧解析股票代號：
+ * - 自動從 TWSE / TPEx 官方字典取得繁體中文名稱與精確的上市 (.TW) / 上櫃 (.TWO) 市場別
  */
 export async function resolveStockSymbol(
   input: string,
@@ -156,21 +266,34 @@ export async function resolveStockSymbol(
     throw new Error("請輸入股票代號");
   }
 
+  const code = extractStockCode(cleaned);
+  const isTwCode = /^\d{4,6}[A-Z]?$/.test(code);
+  const dir = isTwCode ? await loadTaiwanStockDirectory() : KNOWN_TW_NAMES;
+  const official = dir[code];
+
   if (cleaned.includes(".")) {
-    const code = extractStockCode(cleaned);
     return {
       symbol: cleaned,
-      name: customName?.trim() || KNOWN_TW_NAMES[code] || code,
+      name: customName?.trim() || official?.name || code,
     };
   }
 
-  // 純數字（台股代號）：先測 .TW，再測 .TWO
-  if (/^\d{4,6}[A-Z]?$/.test(cleaned)) {
+  if (isTwCode) {
+    if (official) {
+      return {
+        symbol: `${code}.${official.market}`,
+        name: customName?.trim() || official.name,
+      };
+    }
+
+    // 若不在上市櫃主字典中（例如興櫃或 ETF），再向 Yahoo 測試 .TW / .TWO
     for (const suffix of [".TW", ".TWO"]) {
-      const candidate = `${cleaned}${suffix}`;
+      const candidate = `${code}${suffix}`;
       try {
         const res = await fetch(
-          yahooUrl(`/v8/finance/chart/${encodeURIComponent(candidate)}?interval=1d&range=5d`),
+          yahooUrl(
+            `/v8/finance/chart/${encodeURIComponent(candidate)}?interval=1d&range=5d`
+          ),
           { signal: AbortSignal.timeout(4500) }
         );
         if (res.ok) {
@@ -179,11 +302,7 @@ export async function resolveStockSymbol(
           if (meta && typeof meta.regularMarketPrice === "number") {
             return {
               symbol: candidate,
-              name:
-                customName?.trim() ||
-                KNOWN_TW_NAMES[cleaned] ||
-                meta.shortName ||
-                cleaned,
+              name: customName?.trim() || meta.shortName || code,
             };
           }
         }
@@ -191,11 +310,9 @@ export async function resolveStockSymbol(
         // try next suffix
       }
     }
-    // 離線狀態 fallback：已知上櫃代號給 .TWO，其餘給 .TW
-    const fallbackSuffix = cleaned === "8358" ? ".TWO" : ".TW";
     return {
-      symbol: `${cleaned}${fallbackSuffix}`,
-      name: customName?.trim() || KNOWN_TW_NAMES[cleaned] || cleaned,
+      symbol: `${code}.TW`,
+      name: customName?.trim() || code,
     };
   }
 
@@ -282,6 +399,20 @@ function formatCandleDate(epochSec: number, tf: TechnicalTimeframe): string {
   return tf === "3y" ? `${y}/${m}` : `${m}/${day}`;
 }
 
+function formatTwTimeHHMM(epochSec: number): string {
+  return new Intl.DateTimeFormat("zh-TW", {
+    timeZone: "Asia/Taipei",
+    hour12: false,
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(epochSec * 1000));
+}
+
+function isSameTaipeiDay(epochSec: number): boolean {
+  const fmt = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei" });
+  return fmt.format(new Date(epochSec * 1000)) === fmt.format(new Date());
+}
+
 export async function fetchInstitutionalInvestors(
   code: string
 ): Promise<InstitutionalDay[] | null> {
@@ -322,7 +453,7 @@ export async function fetchInstitutionalInvestors(
       const trust = Math.round(d.trust);
       const dealer = Math.round(d.dealer);
       return {
-        date: date.slice(5), // MM-DD
+        date: date.slice(5),
         foreign,
         trust,
         dealer,
@@ -354,8 +485,9 @@ function buildFallbackWatchData(
   const prevClose = Number((basePrice / (1 + pct / 100)).toFixed(2));
   const change = Number((basePrice - prevClose).toFixed(2));
 
-  // Intraday points
   const nowSec = Math.floor(Date.now() / 1000);
+  const sessionStart = nowSec - 16200;
+  const sessionEnd = nowSec;
   let cumPV = 0;
   let cumV = 0;
   const intraday: IntradayPoint[] = Array.from({ length: 30 }, (_, i) => {
@@ -369,14 +501,13 @@ function buildFallbackWatchData(
     cumPV += price * volume;
     cumV += volume;
     return {
-      time: nowSec - (29 - i) * 300,
+      time: Math.round(sessionStart + progress * (sessionEnd - sessionStart)),
       price,
       volume,
       vwap: Number((cumPV / cumV).toFixed(2)),
     };
   });
 
-  // Historical candles (48 bars)
   const barCount = timeframe === "3m" ? 45 : 52;
   const rawCandles: Array<{
     time: number;
@@ -449,6 +580,8 @@ function buildFallbackWatchData(
     freshness: "demo",
     freshnessLabel: "模擬",
     intraday,
+    sessionStart,
+    sessionEnd,
     candles,
     indicators: {
       rsi14,
@@ -463,11 +596,62 @@ function buildFallbackWatchData(
   };
 }
 
+// =========================================================================
+// 個股看盤模組層級記憶體快取（切分頁瞬間恢復，不重抓）
+// =========================================================================
+interface CachedStockItem {
+  ts: number;
+  data: StockWatchData;
+  updatedAt: string;
+}
+
+const stockWatchCache = new Map<string, CachedStockItem>();
+
+function cacheKeyFor(symbol: string, tf: TechnicalTimeframe, withChips: boolean): string {
+  return `${symbol}|${tf}|${withChips ? "1" : "0"}`;
+}
+
+export function getCachedWatchlistSnapshot(
+  list: WatchlistEntry[],
+  tf: TechnicalTimeframe,
+  withChips: boolean
+): {
+  map: Record<string, StockWatchData>;
+  allFresh: boolean;
+  updatedAt: string;
+} {
+  const map: Record<string, StockWatchData> = {};
+  let allFresh = list.length > 0;
+  let latestUpdatedAt = "";
+  const now = Date.now();
+
+  for (const entry of list) {
+    const cached = stockWatchCache.get(cacheKeyFor(entry.symbol, tf, withChips));
+    if (cached) {
+      map[entry.symbol] = cached.data;
+      if (!latestUpdatedAt) latestUpdatedAt = cached.updatedAt;
+      if (now - cached.ts >= STOCK_CACHE_TTL_MS) {
+        allFresh = false;
+      }
+    } else {
+      allFresh = false;
+    }
+  }
+  return { map, allFresh, updatedAt: latestUpdatedAt };
+}
+
 export async function fetchStockWatchData(
   entry: WatchlistEntry,
   timeframe: TechnicalTimeframe,
-  includeInstitutional: boolean
+  includeInstitutional: boolean,
+  forceRefresh = false
 ): Promise<StockWatchData> {
+  const key = cacheKeyFor(entry.symbol, timeframe, includeInstitutional);
+  const cached = stockWatchCache.get(key);
+  if (!forceRefresh && cached && Date.now() - cached.ts < STOCK_CACHE_TTL_MS) {
+    return cached.data;
+  }
+
   const code = extractStockCode(entry.symbol);
   const { range, interval } = getTimeframeParams(timeframe);
 
@@ -510,7 +694,8 @@ export async function fetchStockWatchData(
     const change = price - prevClose;
     const changePercent = prevClose > 0 ? (change / prevClose) * 100 : 0;
 
-    // Build intraday series + VWAP
+    // Session bounds for accurate X-axis progress
+    const regPeriod = iResult?.meta?.currentTradingPeriod?.regular;
     const iTs: number[] = iResult?.timestamp ?? [];
     const iQuote = iResult?.indicators?.quote?.[0] ?? {};
     const iCloses: Array<number | null> = iQuote.close ?? [];
@@ -521,7 +706,8 @@ export async function fetchStockWatchData(
     for (let i = 0; i < iTs.length; i++) {
       const p = iCloses[i];
       if (typeof p !== "number" || !Number.isFinite(p)) continue;
-      const v = typeof iVols[i] === "number" && Number.isFinite(iVols[i]) ? iVols[i]! : 0;
+      const v =
+        typeof iVols[i] === "number" && Number.isFinite(iVols[i]) ? iVols[i]! : 0;
       cumPV += p * (v || 1);
       cumV += v || 1;
       intraday.push({
@@ -531,6 +717,18 @@ export async function fetchStockWatchData(
         vwap: cumPV / cumV,
       });
     }
+
+    const fallbackStart = intraday[0]?.time ?? (meta.regularMarketTime || Math.floor(Date.now() / 1000)) - 16200;
+    const fallbackEnd = Math.max(
+      intraday[intraday.length - 1]?.time ?? fallbackStart + 16200,
+      fallbackStart + 16200
+    );
+    const sessionStart =
+      typeof regPeriod?.start === "number" ? regPeriod.start : fallbackStart;
+    const sessionEnd =
+      typeof regPeriod?.end === "number" && regPeriod.end > sessionStart
+        ? regPeriod.end
+        : fallbackEnd;
 
     // Build technical K-line candles
     const hTs: number[] = hResult?.timestamp ?? [];
@@ -582,17 +780,26 @@ export async function fetchStockWatchData(
       ma20: calcSMA(closes, idx, 20),
     }));
 
-    // Keep last 55 bars for clear visibility
     const visibleCandles = candlesWithMA.slice(-55);
     const lastCandle = candlesWithMA[candlesWithMA.length - 1];
     const rsi14 = calcRSI14(closes);
     const { k9, d9 } = calcKD9(candlesWithMA);
 
     const state = String(meta.marketState || "").toUpperCase();
+    const tradeSec = Number(meta.regularMarketTime) || Math.floor(Date.now() / 1000);
+    const isToday = isSameTaipeiDay(tradeSec);
     const freshness: MarketFreshness =
-      state === "REGULAR" ? "live" : state === "POST" || state === "PRE" ? "extended" : "prev_day";
+      state === "REGULAR"
+        ? "live"
+        : isToday || state === "POST" || state === "PRE"
+          ? "extended"
+          : "prev_day";
     const freshnessLabel =
-      freshness === "live" ? "盤中即時" : freshness === "extended" ? "盤後" : "收盤";
+      freshness === "live"
+        ? "即時"
+        : isToday
+          ? `今日收 ${formatTwTimeHHMM(tradeSec)}`
+          : "收盤";
 
     const open =
       typeof meta.regularMarketOpen === "number"
@@ -615,10 +822,10 @@ export async function fetchStockWatchData(
         ? meta.regularMarketVolume
         : intraday.reduce((s, p) => s + p.volume, 0);
 
-    return {
+    const data: StockWatchData = {
       symbol: entry.symbol,
       code,
-      name: entry.name || KNOWN_TW_NAMES[code] || meta.shortName || code,
+      name: entry.name || KNOWN_TW_NAMES[code]?.name || meta.shortName || code,
       price,
       prevClose,
       change,
@@ -630,6 +837,8 @@ export async function fetchStockWatchData(
       freshness,
       freshnessLabel,
       intraday,
+      sessionStart,
+      sessionEnd,
       candles: visibleCandles,
       indicators: {
         rsi14,
@@ -642,7 +851,24 @@ export async function fetchStockWatchData(
       institutional: instRes,
       isLive: true,
     };
+
+    const updatedAt = new Date().toLocaleTimeString("zh-TW", {
+      hour12: false,
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+    stockWatchCache.set(key, { ts: Date.now(), data, updatedAt });
+    return data;
   } catch {
-    return buildFallbackWatchData(entry, timeframe, includeInstitutional);
+    const fallback = buildFallbackWatchData(entry, timeframe, includeInstitutional);
+    const updatedAt = new Date().toLocaleTimeString("zh-TW", {
+      hour12: false,
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+    stockWatchCache.set(key, { ts: Date.now(), data: fallback, updatedAt });
+    return fallback;
   }
 }
