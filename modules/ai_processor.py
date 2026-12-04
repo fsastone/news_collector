@@ -1,12 +1,10 @@
-import google.generativeai as genai
+from google import genai
+from google.genai import types
 import json
 import os
 import time
 from datetime import datetime, timezone, timedelta
 from config.settings import GEMINI_API_KEY, MODEL_NAME
-
-# 設定 API 金鑰
-genai.configure(api_key=GEMINI_API_KEY)
 
 # 定義你希望的地區排序 (Python 負責排序，比 AI 穩)
 REGION_ORDER = [
@@ -128,14 +126,19 @@ def generate_news_report_data(raw_news, system_instruction=None, model_name=None
     user_prompt = f"請分析以下新聞資料，並輸出篩選後的結果：\n{news_text_block}"
 
     try:
-        model = genai.GenerativeModel(
-            model_name=active_model,
-            system_instruction=active_instruction,
-            generation_config={"response_mime_type": "application/json", "response_schema": response_schema}
-        )
-        
+        api_key = os.getenv("GEMINI_API_KEY") or GEMINI_API_KEY
+        client = genai.Client(api_key=api_key)
+
         # 發送請求
-        response = model.generate_content(user_prompt)
+        response = client.models.generate_content(
+            model=active_model,
+            contents=user_prompt,
+            config=types.GenerateContentConfig(
+                system_instruction=active_instruction,
+                response_mime_type="application/json",
+                response_schema=response_schema,
+            ),
+        )
         
         # 解析回傳的 JSON
         filtered_results = json.loads(response.text)

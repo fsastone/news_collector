@@ -33,10 +33,10 @@ def test_generate_news_report_data_dynamic_prompt_and_original_title():
         )
     )
 
-    mock_model = MagicMock()
-    mock_model.generate_content.return_value = mock_response
+    mock_client = MagicMock()
+    mock_client.models.generate_content.return_value = mock_response
 
-    with patch("modules.ai_processor.genai.GenerativeModel", return_value=mock_model) as mock_ctor:
+    with patch("modules.ai_processor.genai.Client", return_value=mock_client) as mock_ctor:
         result = generate_news_report_data(
             raw_news,
             system_instruction="CUSTOM_PROMPT_TEXT",
@@ -50,6 +50,8 @@ def test_generate_news_report_data_dynamic_prompt_and_original_title():
     assert result[0]["url"] == "https://example.com/opec"
     assert result[0]["source"] == "S&P Global: Crude"
 
-    _, kwargs = mock_ctor.call_args
-    assert kwargs["model_name"] == "gemini-2.5-flash"
-    assert kwargs["system_instruction"] == "CUSTOM_PROMPT_TEXT"
+    mock_ctor.assert_called_once()
+    _, kwargs = mock_client.models.generate_content.call_args
+    assert kwargs["model"] == "gemini-2.5-flash"
+    assert kwargs["config"].system_instruction == "CUSTOM_PROMPT_TEXT"
+    assert kwargs["config"].response_mime_type == "application/json"

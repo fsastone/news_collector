@@ -1,4 +1,6 @@
 import feedparser
+import html
+import re
 import requests
 import time
 from datetime import datetime, timezone, timedelta
@@ -6,30 +8,85 @@ from typing import List, Dict
 import calendar
 from config.sources import NewsSource
 
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def _strip_html(text: str) -> str:
+    if not text:
+        return ""
+    return _HTML_TAG_RE.sub("", html.unescape(text)).strip()
+
+
+def _parse_cnyes_api_response(
+    payload: Dict,
+    source: NewsSource,
+    time_limit_utc: datetime,
+    gmt8_tz: timezone,
+):
+    """解析鉅亨網官方公開 JSON API (api.cnyes.com/media/api/v1/newslist/...)"""
+    data_list = payload.get("items", {}).get("data", []) if isinstance(payload, dict) else []
+    raw_entries_count = len(data_list)
+    fresh_entries_count = 0
+    collected: List[Dict] = []
+
+    for item in data_list:
+        publish_at = item.get("publishAt")
+        if not publish_at:
+            continue
+        published_time_utc = datetime.fromtimestamp(int(publish_at), tz=timezone.utc)
+        if published_time_utc < time_limit_utc:
+            continue
+
+        fresh_entries_count += 1
+        if len(collected) < source.max_items:
+            news_id = item.get("newsId")
+            url = f"https://news.cnyes.com/news/id/{news_id}" if news_id else ""
+            raw_content = item.get("summary") or item.get("content") or ""
+            collected.append({
+                "title": (item.get("title") or "No Title").strip(),
+                "url": url,
+                "content": _strip_html(raw_content),
+                "published_utc": published_time_utc.isoformat(),
+                "published_gmt8_str": published_time_utc.astimezone(gmt8_tz).strftime("%m/%d %H:%M"),
+                "region": source.region,
+                "source_name": source.name,
+            })
+
+    return collected, raw_entries_count, fresh_entries_count
+
+
 def fetch_all_news(sources: List[NewsSource]) -> List[Dict]:
-    """主函數：依據來源清單抓取所有新聞 (條列式日誌版)"""
+    """主函數：依據來源清單抓取所有新聞 (支援標準 RSS 與鉅亨網 JSON API)"""
     all_news = []
     headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
-    
+
     time_limit_utc = datetime.now(timezone.utc) - timedelta(hours=24)
     gmt8_tz = timezone(timedelta(hours=8))
 
-    print(f"--- 階段一：RSS 資料蒐集 (來源數: {len(sources)}) ---")
-    
+    print(f"--- 階段一：RSS / API 資料蒐集 (來源數: {len(sources)}) ---")
+
     for idx, source in enumerate(sources, 1):
         target_url = source.get_url()
         news_count = 0
-        raw_entries_count = 0 # 用來記錄 RSS 裡原本有多少則
-        
+        raw_entries_count = 0
+
         try:
-            # 設定 timeout，避免卡住太久
             response = requests.get(target_url, headers=headers, timeout=10)
+            response.raise_for_status()
+
+            if getattr(source, "source_type", "rss") == "cnyes_api":
+                collected, raw_entries_count, fresh_entries_count = _parse_cnyes_api_response(
+                    response.json(), source, time_limit_utc, gmt8_tz
+                )
+                all_news.extend(collected)
+                news_count = len(collected)
+                print(f"➡️  [{source.region}] {source.name} (API {raw_entries_count}) | {fresh_entries_count} >>> {news_count}/{source.max_items}")
+                continue
+
             feed = feedparser.parse(response.text)
-            
-            # 取得原始總數量 (用於報告顯示)
             raw_entries_count = len(feed.entries)
-            fresh_entries_count = 0 # 統計 24 小時內的新聞
-            
+            fresh_entries_count = 0
+
             for entry in feed.entries:
                 # 1. 時間過濾
                 published_time_utc = None
@@ -37,7 +94,7 @@ def fetch_all_news(sources: List[NewsSource]) -> List[Dict]:
                     published_time_utc = datetime.fromtimestamp(calendar.timegm(entry.published_parsed), tz=timezone.utc)
                 elif hasattr(entry, 'updated_parsed') and entry.updated_parsed:
                     published_time_utc = datetime.fromtimestamp(calendar.timegm(entry.updated_parsed), tz=timezone.utc)
-                
+
                 # 若無法解析時間或時間超過 24 小時，則跳過
                 if not published_time_utc or published_time_utc < time_limit_utc:
                     continue
@@ -50,7 +107,7 @@ def fetch_all_news(sources: List[NewsSource]) -> List[Dict]:
                     # 2. 內容提取
                     content = getattr(entry, 'summary', '') or getattr(entry, 'description', '')
 
-                    # 3. 建立資料物件  
+                    # 3. 建立資料物件
                     news_item = {
                         'title': getattr(entry, 'title', 'No Title'),
                         'url': getattr(entry, 'link', ''),
@@ -62,12 +119,12 @@ def fetch_all_news(sources: List[NewsSource]) -> List[Dict]:
                     }
                     all_news.append(news_item)
                     news_count += 1
-            
+
             # --- 修正後的 Log 格式 ---
             # 呈現漏斗：來源總數 -> 24h內新鮮數 -> 最終截斷數
             # 格式：➡️  [地區] RSS (原始數) | 今日數 >>> 保留/上限
             print(f"➡️  [{source.region}] {source.name} (R{raw_entries_count}) | {fresh_entries_count} >>> {news_count}/{source.max_items}")
-            
+
         except Exception as e:
             # --- 失敗時印出錯誤訊息 ---
             print(f"❌ [{source.region}] {source.name} 抓取失敗: {str(e)[:50]}")

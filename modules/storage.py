@@ -245,6 +245,8 @@ class StorageClient:
                     google_keywords=item.get("google_keywords") or None,
                     site_filter=item.get("site_filter") or None,
                     max_items=int(item.get("max_items", 10)),
+                    source_type=item.get("source_type", "rss"),
+                    locale=item.get("locale", "en-US"),
                 )
             )
         return sources

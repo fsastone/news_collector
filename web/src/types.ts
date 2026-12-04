@@ -76,6 +76,8 @@ export interface RssSourceItem {
   site_filter?: string | null;
   max_items: number;
   enabled: boolean;
+  source_type?: "rss" | "cnyes_api";
+  locale?: string;
 }
 
 export interface CustomBriefing {

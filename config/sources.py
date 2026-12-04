@@ -5,25 +5,31 @@ from typing import List, Optional
 class NewsSource:
     name: str           # 來源顯示名稱 (例如: "S&P Global")
     region: str         # 地區分類 (例如: "全球經濟")
-    url: Optional[str] = None  # 直接的 RSS URL
+    url: Optional[str] = None  # 直接的 RSS / API URL
     google_keywords: Optional[List[str]] = None  # Google 新聞關鍵字 (若無 URL 則使用此生成)
     site_filter: Optional[str] = None # Google 新聞的 site: 過濾
     max_items: int = 10 # 該來源最大抓取數量
+    source_type: str = "rss" # 來源型別: "rss" 或 "cnyes_api"
+    locale: str = "en-US"    # Google News 語系: "en-US" 或 "zh-TW"
 
     def get_url(self) -> str:
-        """取得最終的 RSS URL，若為 Google 新聞則自動生成"""
+        """取得最終的 RSS / API URL，若為 Google 新聞則自動生成"""
         if self.url:
             return self.url
-        
+
         # 封裝 Google News URL 生成邏輯
         base = "https://news.google.com/rss/search?q="
-        # 使用 %22 包裹關鍵字 (即雙引號)，並用 +OR+ 連接
         query_terms = [f"%22{k}%22" for k in (self.google_keywords or [])]
         query_str = "+OR+".join(query_terms)
-        
+
         if self.site_filter:
-            query_str = f"({query_str})+AND+site:{self.site_filter}"
-            
+            if query_str:
+                query_str = f"({query_str})+AND+site:{self.site_filter}"
+            else:
+                query_str = f"site:{self.site_filter}+when:1d"
+
+        if self.locale == "zh-TW":
+            return f"{base}{query_str}&hl=zh-TW&gl=TW&ceid=TW:zh-Hant"
         return f"{base}{query_str}&hl=en-US&gl=US&ceid=US:en"
 
 # --- 核心關鍵字 (所有 Google News 來源都會用到，這裡只做參考，實際在下方組合) ---
@@ -78,6 +84,46 @@ SOURCE_CONFIG = [
     NewsSource(name="Russia Today", region="全球經濟", url="https://www.rt.com/rss/news/", max_items=20),
     NewsSource(name="E-International Relations", region="全球經濟", url="https://www.e-ir.info/feed/", max_items=20),
     NewsSource(name="Mirror World News", region="全球經濟", url="https://www.mirror.co.uk/news/world-news/?service=rss", max_items=20),
+
+    # 台灣財經媒體 (鉅亨網官方 JSON API + 經濟日報/工商時報 Google News site RSS)
+    NewsSource(
+        name="鉅亨網: 頭條",
+        region="全球經濟",
+        url="https://api.cnyes.com/media/api/v1/newslist/category/headline?limit=25",
+        max_items=20,
+        source_type="cnyes_api",
+        locale="zh-TW",
+    ),
+    NewsSource(
+        name="鉅亨網: 國際總經",
+        region="全球經濟",
+        url="https://api.cnyes.com/media/api/v1/newslist/category/wd_macro?limit=25",
+        max_items=15,
+        source_type="cnyes_api",
+        locale="zh-TW",
+    ),
+    NewsSource(
+        name="鉅亨網: 台股",
+        region="全球經濟",
+        url="https://api.cnyes.com/media/api/v1/newslist/category/tw_stock?limit=25",
+        max_items=15,
+        source_type="cnyes_api",
+        locale="zh-TW",
+    ),
+    NewsSource(
+        name="經濟日報 (Google News)",
+        region="全球經濟",
+        site_filter="money.udn.com",
+        max_items=15,
+        locale="zh-TW",
+    ),
+    NewsSource(
+        name="工商時報 (Google News)",
+        region="全球經濟",
+        site_filter="ctee.com.tw",
+        max_items=15,
+        locale="zh-TW",
+    ),
 
     # ==========================================
     # 2. 南美洲地區 (Latin America)

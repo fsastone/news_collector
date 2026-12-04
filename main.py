@@ -96,6 +96,7 @@ def main():
     active_config = storage.load_active_config()
     active_profile = storage.load_active_profile()
     web_app_url = os.getenv("WEB_APP_URL") or active_config.get("web_app_url") or ""
+    enable_telegram_flag = os.getenv("ENABLE_TELEGRAM_NOTIFICATIONS", "false").lower() in ("true", "1", "yes")
     send_file_flag = os.getenv("SEND_TELEGRAM_FILE", "true").lower() not in ("false", "0", "no")
 
     raw_news = []
@@ -163,20 +164,23 @@ def main():
                 raw_total_count=len(raw_news),
             )
             
-            # 4. 發送 Telegram 精簡摘要 + 儀表板連結按鈕
-            send_telegram_briefing_summary(
-                date_str=current_date_str,
-                processed_data=processed_data,
-                stats_msg=stats_msg,
-                web_app_url=web_app_url,
-            )
+            # 4. 發送 Telegram 通知（現階段預設關閉，可透過 ENABLE_TELEGRAM_NOTIFICATIONS=true 開啟）
+            if enable_telegram_flag:
+                send_telegram_briefing_summary(
+                    date_str=current_date_str,
+                    processed_data=processed_data,
+                    stats_msg=stats_msg,
+                    web_app_url=web_app_url,
+                )
 
-            # 5. (可選，預設保留向下相容) 發送 Markdown/TXT 附件
-            if send_file_flag:
-                caption_msg = f"📎 {current_date_str} 完整日報文字檔\n{stats_msg}"
-                date_suffix = tw_now.strftime('%m%d')
-                tg_filename = f"news_report_{date_suffix}.txt"
-                send_telegram_file(OUTPUT_FILENAME, caption=caption_msg, custom_filename=tg_filename)
+                # 5. (可選，預設保留向下相容) 發送 Markdown/TXT 附件
+                if send_file_flag:
+                    caption_msg = f"📎 {current_date_str} 完整日報文字檔\n{stats_msg}"
+                    date_suffix = tw_now.strftime('%m%d')
+                    tg_filename = f"news_report_{date_suffix}.txt"
+                    send_telegram_file(OUTPUT_FILENAME, caption=caption_msg, custom_filename=tg_filename)
+            else:
+                print("🔕 Telegram 通知目前已關閉 (ENABLE_TELEGRAM_NOTIFICATIONS=false)，略過發送。")
             
         else:
             print("⚠️ [警示] AI 未回傳任何有效資料。")
