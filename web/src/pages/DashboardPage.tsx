@@ -8,12 +8,14 @@ interface DashboardPageProps {
   briefings: DailyBriefing[];
   selectedDate: string;
   onSelectDate: (date: string) => void;
+  onSelectStockForWatchlist?: (code: string, name: string) => void;
 }
 
 export function DashboardPage({
   briefings,
   selectedDate,
   onSelectDate,
+  onSelectStockForWatchlist,
 }: DashboardPageProps) {
   const currentBriefing = useMemo(() => {
     return (
@@ -46,7 +48,7 @@ export function DashboardPage({
   return (
     <div className="space-y-8">
       {/* 區塊一：即時市場資訊（主要指標 ChartQ + 台股產業熱力圖） */}
-      <LiveMarketSection />
+      <LiveMarketSection onSelectStockForWatchlist={onSelectStockForWatchlist} />
 
       {/* 區塊二：非即時資訊（每日 AI 精選 RSS / API 新聞日報） */}
       <section className="space-y-4">

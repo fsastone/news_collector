@@ -29,6 +29,20 @@ export default defineConfig({
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api\/twse-open/, ''),
       },
+      '/api/cnyes-ws': {
+        target: 'https://ws.api.cnyes.com',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api\/cnyes-ws/, ''),
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+          Referer: 'https://www.cnyes.com/',
+        },
+      },
+      '/api/finmind': {
+        target: 'https://api.finmindtrade.com',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api\/finmind/, ''),
+      },
     },
   },
 })

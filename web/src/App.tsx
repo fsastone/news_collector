@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { User } from "firebase/auth";
 import {
+  CandlestickChart,
   Compass,
   Globe,
   Loader2,
@@ -21,6 +22,7 @@ import {
 } from "./lib/firebase";
 import { DashboardPage } from "./pages/DashboardPage";
 import { PromptStudioPage } from "./pages/PromptStudioPage";
+import { StockWatchlistPage } from "./pages/StockWatchlistPage";
 import { TopicExplorerPage } from "./pages/TopicExplorerPage";
 import type {
   ActiveConfig,
@@ -29,12 +31,16 @@ import type {
   RssSourceItem,
 } from "./types";
 
-type ActiveTab = "dashboard" | "explorer" | "studio";
+type ActiveTab = "dashboard" | "watchlist" | "explorer" | "studio";
 
 export function App() {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(!isFirebaseConfigured);
   const [activeTab, setActiveTab] = useState<ActiveTab>("dashboard");
+  const [pendingWatchStock, setPendingWatchStock] = useState<{
+    code: string;
+    name: string;
+  } | null>(null);
 
   const [loadingData, setLoadingData] = useState(true);
   const [briefings, setBriefings] = useState<DailyBriefing[]>([]);
@@ -106,7 +112,7 @@ export function App() {
     <div className="min-h-screen bg-slate-950 text-slate-100">
       {/* Top Navigation */}
       <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+        <div className="mx-auto flex max-w-[1760px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/30">
               <Globe className="h-5 w-5" />
@@ -122,7 +128,7 @@ export function App() {
           </div>
 
           {/* Tabs */}
-          <nav className="flex items-center gap-1 rounded-xl border border-slate-800 bg-slate-900/80 p-1">
+          <nav className="flex flex-wrap items-center gap-1 rounded-xl border border-slate-800 bg-slate-900/80 p-1">
             <button
               type="button"
               onClick={() => setActiveTab("dashboard")}
@@ -134,6 +140,18 @@ export function App() {
             >
               <Newspaper className="h-3.5 w-3.5" />
               每日情報
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("watchlist")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                activeTab === "watchlist"
+                  ? "bg-amber-500 text-slate-950 shadow"
+                  : "text-slate-300 hover:text-white"
+              }`}
+            >
+              <CandlestickChart className="h-3.5 w-3.5" />
+              個股看盤
             </button>
             <button
               type="button"
@@ -196,7 +214,7 @@ export function App() {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+      <main className="mx-auto max-w-[1760px] px-4 py-6 sm:px-6">
         {authError && (
           <div className="mb-5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-300">
             {authError}
@@ -231,6 +249,16 @@ export function App() {
                 briefings={briefings}
                 selectedDate={selectedDate}
                 onSelectDate={setSelectedDate}
+                onSelectStockForWatchlist={(code, name) => {
+                  setPendingWatchStock({ code, name });
+                  setActiveTab("watchlist");
+                }}
+              />
+            )}
+            {activeTab === "watchlist" && (
+              <StockWatchlistPage
+                externalStockToAdd={pendingWatchStock}
+                onExternalStockHandled={() => setPendingWatchStock(null)}
               />
             )}
             {activeTab === "explorer" && (
