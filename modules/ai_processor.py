@@ -127,18 +127,35 @@ def generate_news_report_data(raw_news, system_instruction=None, model_name=None
 
     try:
         api_key = os.getenv("GEMINI_API_KEY") or GEMINI_API_KEY
-        client = genai.Client(api_key=api_key)
-
-        # 發送請求
-        response = client.models.generate_content(
-            model=active_model,
-            contents=user_prompt,
-            config=types.GenerateContentConfig(
-                system_instruction=active_instruction,
-                response_mime_type="application/json",
-                response_schema=response_schema,
-            ),
+        client = genai.Client(
+            api_key=api_key,
+            http_options=types.HttpOptions(api_version="v1beta"),
         )
+        gen_config = types.GenerateContentConfig(
+            system_instruction=active_instruction,
+            response_mime_type="application/json",
+            response_schema=response_schema,
+        )
+
+        # 發送請求（若指定的預覽模型 404 不存在，自動降級改用穩定版 gemini-2.5-flash）
+        try:
+            response = client.models.generate_content(
+                model=active_model,
+                contents=user_prompt,
+                config=gen_config,
+            )
+        except Exception as model_err:
+            if "404" in str(model_err) and active_model != "gemini-2.5-flash":
+                print(
+                    f"⚠️ 模型 {active_model} 不可用 (404)，自動改用穩定版 gemini-2.5-flash 重試..."
+                )
+                response = client.models.generate_content(
+                    model="gemini-2.5-flash",
+                    contents=user_prompt,
+                    config=gen_config,
+                )
+            else:
+                raise
         
         # 解析回傳的 JSON（防呆去除可能出現的 Markdown code fence）
         raw_text = (response.text or "").strip()
