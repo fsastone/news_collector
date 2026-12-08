@@ -137,7 +137,7 @@ def generate_news_report_data(raw_news, system_instruction=None, model_name=None
             response_schema=response_schema,
         )
 
-        # 發送請求（若指定的預覽模型 404 不存在，自動降級改用穩定版 gemini-2.5-flash）
+        # 發送請求（使用 v1beta 以支援 gemini-3-flash-preview；若遇 404 自動備援 gemini-3.8-flash）
         try:
             response = client.models.generate_content(
                 model=active_model,
@@ -145,12 +145,12 @@ def generate_news_report_data(raw_news, system_instruction=None, model_name=None
                 config=gen_config,
             )
         except Exception as model_err:
-            if "404" in str(model_err) and active_model != "gemini-2.5-flash":
+            if "404" in str(model_err) and active_model != "gemini-3.8-flash":
                 print(
-                    f"⚠️ 模型 {active_model} 不可用 (404)，自動改用穩定版 gemini-2.5-flash 重試..."
+                    f"⚠️ 模型 {active_model} 不可用 (404)，自動改用 gemini-3.8-flash 重試..."
                 )
                 response = client.models.generate_content(
-                    model="gemini-2.5-flash",
+                    model="gemini-3.8-flash",
                     contents=user_prompt,
                     config=gen_config,
                 )
