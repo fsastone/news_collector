@@ -611,6 +611,53 @@ function cacheKeyFor(symbol: string, tf: TechnicalTimeframe, withChips: boolean)
   return `${symbol}|${tf}|${withChips ? "1" : "0"}`;
 }
 
+export interface WatchlistUiPrefs {
+  chartMode: ChartMode;
+  timeframe: TechnicalTimeframe;
+  gridCols: 2 | 3 | 4;
+  showChips: boolean;
+}
+
+const WATCHLIST_UI_PREFS_KEY = "news_collector_watchlist_ui_prefs_v1";
+
+export function loadWatchlistUiPrefs(): WatchlistUiPrefs {
+  try {
+    const raw = localStorage.getItem(WATCHLIST_UI_PREFS_KEY);
+    if (raw) {
+      const p = JSON.parse(raw);
+      return {
+        chartMode: p.chartMode === "technical" ? "technical" : "intraday",
+        timeframe:
+          p.timeframe === "6m" || p.timeframe === "1y" || p.timeframe === "3y"
+            ? p.timeframe
+            : "3m",
+        gridCols: p.gridCols === 2 || p.gridCols === 4 ? p.gridCols : 3,
+        showChips: typeof p.showChips === "boolean" ? p.showChips : true,
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return { chartMode: "intraday", timeframe: "3m", gridCols: 3, showChips: true };
+}
+
+export function saveWatchlistUiPrefs(prefs: WatchlistUiPrefs): void {
+  try {
+    localStorage.setItem(WATCHLIST_UI_PREFS_KEY, JSON.stringify(prefs));
+  } catch {
+    // ignore
+  }
+}
+
+export function clearStockCache(symbol: string): void {
+  const prefix = `${symbol}|`;
+  for (const key of Array.from(stockWatchCache.keys())) {
+    if (key.startsWith(prefix)) {
+      stockWatchCache.delete(key);
+    }
+  }
+}
+
 export function getCachedWatchlistSnapshot(
   list: WatchlistEntry[],
   tf: TechnicalTimeframe,
@@ -628,6 +675,9 @@ export function getCachedWatchlistSnapshot(
   for (const entry of list) {
     const cached = stockWatchCache.get(cacheKeyFor(entry.symbol, tf, withChips));
     if (cached) {
+      if (entry.name && cached.data.name !== entry.name) {
+        cached.data = { ...cached.data, name: entry.name };
+      }
       map[entry.symbol] = cached.data;
       if (!latestUpdatedAt) latestUpdatedAt = cached.updatedAt;
       if (now - cached.ts >= STOCK_CACHE_TTL_MS) {
@@ -649,6 +699,9 @@ export async function fetchStockWatchData(
   const key = cacheKeyFor(entry.symbol, timeframe, includeInstitutional);
   const cached = stockWatchCache.get(key);
   if (!forceRefresh && cached && Date.now() - cached.ts < STOCK_CACHE_TTL_MS) {
+    if (entry.name && cached.data.name !== entry.name) {
+      cached.data = { ...cached.data, name: entry.name };
+    }
     return cached.data;
   }
 
@@ -694,7 +747,8 @@ export async function fetchStockWatchData(
     const change = price - prevClose;
     const changePercent = prevClose > 0 ? (change / prevClose) * 100 : 0;
 
-    // Session bounds for accurate X-axis progress
+    // Session bounds: 只有盤中即時才鎖定 X 軸為開收盤區間，收盤後呈現完整走勢
+    const isLiveNow = String(meta.marketState || "").toUpperCase() === "REGULAR";
     const regPeriod = iResult?.meta?.currentTradingPeriod?.regular;
     const iTs: number[] = iResult?.timestamp ?? [];
     const iQuote = iResult?.indicators?.quote?.[0] ?? {};
@@ -718,17 +772,24 @@ export async function fetchStockWatchData(
       });
     }
 
-    const fallbackStart = intraday[0]?.time ?? (meta.regularMarketTime || Math.floor(Date.now() / 1000)) - 16200;
-    const fallbackEnd = Math.max(
-      intraday[intraday.length - 1]?.time ?? fallbackStart + 16200,
-      fallbackStart + 16200
-    );
-    const sessionStart =
-      typeof regPeriod?.start === "number" ? regPeriod.start : fallbackStart;
-    const sessionEnd =
-      typeof regPeriod?.end === "number" && regPeriod.end > sessionStart
-        ? regPeriod.end
-        : fallbackEnd;
+    const fallbackStart =
+      intraday[0]?.time ?? (meta.regularMarketTime || Math.floor(Date.now() / 1000)) - 16200;
+    const fallbackEnd =
+      intraday.length >= 2
+        ? intraday[intraday.length - 1].time
+        : fallbackStart + 16200;
+
+    let sessionStart = fallbackStart;
+    let sessionEnd = fallbackEnd;
+    if (
+      isLiveNow &&
+      typeof regPeriod?.start === "number" &&
+      typeof regPeriod?.end === "number" &&
+      regPeriod.end > regPeriod.start
+    ) {
+      sessionStart = regPeriod.start;
+      sessionEnd = regPeriod.end;
+    }
 
     // Build technical K-line candles
     const hTs: number[] = hResult?.timestamp ?? [];

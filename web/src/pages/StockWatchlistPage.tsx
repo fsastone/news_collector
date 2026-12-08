@@ -3,10 +3,7 @@ import {
   Activity,
   BarChart2,
   CandlestickChart,
-  Grid2x2,
-  Grid3x3,
   Layers,
-  LayoutGrid,
   Loader2,
   Plus,
   RefreshCw,
@@ -14,11 +11,14 @@ import {
   TrendingUp,
 } from "lucide-react";
 import {
+  clearStockCache,
   fetchStockWatchData,
   getCachedWatchlistSnapshot,
   loadWatchlist,
+  loadWatchlistUiPrefs,
   resolveStockSymbol,
   saveWatchlist,
+  saveWatchlistUiPrefs,
   type CandlePoint,
   type ChartMode,
   type IntradayPoint,
@@ -568,10 +568,15 @@ export function StockWatchlistPage({
   onExternalStockHandled,
 }: StockWatchlistPageProps) {
   const [watchlist, setWatchlist] = useState<WatchlistEntry[]>(() => loadWatchlist());
-  const [chartMode, setChartMode] = useState<ChartMode>("intraday");
-  const [timeframe, setTimeframe] = useState<TechnicalTimeframe>("3m");
-  const [gridCols, setGridCols] = useState<2 | 3 | 4>(3);
-  const [showChips, setShowChips] = useState(true);
+  const initialPrefs = loadWatchlistUiPrefs();
+  const [chartMode, setChartMode] = useState<ChartMode>(() => initialPrefs.chartMode);
+  const [timeframe, setTimeframe] = useState<TechnicalTimeframe>(() => initialPrefs.timeframe);
+  const [gridCols, setGridCols] = useState<2 | 3 | 4>(() => initialPrefs.gridCols);
+  const [showChips, setShowChips] = useState<boolean>(() => initialPrefs.showChips);
+
+  useEffect(() => {
+    saveWatchlistUiPrefs({ chartMode, timeframe, gridCols, showChips });
+  }, [chartMode, timeframe, gridCols, showChips]);
 
   const [inputSymbol, setInputSymbol] = useState("");
   const [inputName, setInputName] = useState("");
@@ -689,6 +694,12 @@ export function StockWatchlistPage({
   }
 
   function handleRemoveStock(symbol: string) {
+    clearStockCache(symbol);
+    setStockDataMap((prev) => {
+      const nextMap = { ...prev };
+      delete nextMap[symbol];
+      return nextMap;
+    });
     const next = watchlist.filter((x) => x.symbol !== symbol);
     saveWatchlist(next);
     setWatchlist(next);
@@ -833,32 +844,45 @@ export function StockWatchlistPage({
               </div>
             )}
 
-            {/* 單頁欄數密度切換 */}
+            {/* 單頁欄數密度切換（精準對齊 2 / 3 / 4 欄圖示） */}
             <div className="hidden items-center gap-1 rounded-lg border border-slate-800 bg-slate-950 p-0.5 md:flex">
-              <button
-                type="button"
-                onClick={() => setGridCols(2)}
-                title="每列 2 檔（大圖）"
-                className={`rounded p-1 ${gridCols === 2 ? "bg-slate-800 text-amber-300" : "text-slate-500 hover:text-slate-300"}`}
-              >
-                <Grid2x2 className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setGridCols(3)}
-                title="每列 3 檔（標準）"
-                className={`rounded p-1 ${gridCols === 3 ? "bg-slate-800 text-amber-300" : "text-slate-500 hover:text-slate-300"}`}
-              >
-                <Grid3x3 className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setGridCols(4)}
-                title="每列 4 檔（高密度多股）"
-                className={`rounded p-1 ${gridCols === 4 ? "bg-slate-800 text-amber-300" : "text-slate-500 hover:text-slate-300"}`}
-              >
-                <LayoutGrid className="h-3.5 w-3.5" />
-              </button>
+              {([2, 3, 4] as const).map((cols) => (
+                <button
+                  key={cols}
+                  type="button"
+                  onClick={() => setGridCols(cols)}
+                  title={`每列 ${cols} 檔`}
+                  className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                    gridCols === cols
+                      ? "bg-slate-800 text-amber-300"
+                      : "text-slate-500 hover:text-slate-300"
+                  }`}
+                >
+                  <svg
+                    viewBox="0 0 16 12"
+                    className="h-3 w-4"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    {Array.from({ length: cols }).map((_, idx) => {
+                      const gap = 1.5;
+                      const w = (16 - gap * (cols - 1)) / cols;
+                      const x = idx * (w + gap);
+                      return (
+                        <rect
+                          key={idx}
+                          x={x}
+                          y={1}
+                          width={w}
+                          height={10}
+                          rx={1}
+                        />
+                      );
+                    })}
+                  </svg>
+                  <span>{cols}欄</span>
+                </button>
+              ))}
             </div>
           </div>
         </div>

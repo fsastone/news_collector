@@ -119,9 +119,12 @@ const SECTOR_GRID_SPAN: Record<string, string> = {
   電子零組件: "lg:col-span-3",
   金融保險: "lg:col-span-3",
   電腦及週邊: "lg:col-span-6",
+  通信網路: "lg:col-span-4",
   航運: "lg:col-span-4",
-  塑膠與油電石化: "lg:col-span-5",
-  通信網路: "lg:col-span-3",
+  塑膠與油電石化: "lg:col-span-4",
+  生技醫療: "lg:col-span-4",
+  鋼鐵: "lg:col-span-4",
+  玻璃陶瓷: "lg:col-span-4",
 };
 
 /**

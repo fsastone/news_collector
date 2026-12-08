@@ -286,62 +286,98 @@ interface StockSeed {
   name: string;
   sector: string;
   weight: number;
+  market?: "tse" | "otc";
   fallbackPrice: number;
   fallbackChangePct: number;
 }
 
 const TW_STOCK_SEEDS: StockSeed[] = [
-  // 1. 半導體（最大區塊）
-  { code: "2330", name: "台積電", sector: "半導體", weight: 32, fallbackPrice: 1055, fallbackChangePct: 1.93 },
+  // 1. 半導體（最大區塊：16 檔）
+  { code: "2330", name: "台積電", sector: "半導體", weight: 30, fallbackPrice: 1055, fallbackChangePct: 1.93 },
   { code: "2454", name: "聯發科", sector: "半導體", weight: 14, fallbackPrice: 1310, fallbackChangePct: 1.16 },
   { code: "3711", name: "日月光", sector: "半導體", weight: 9, fallbackPrice: 162.5, fallbackChangePct: 0.62 },
   { code: "2303", name: "聯電", sector: "半導體", weight: 8, fallbackPrice: 44.2, fallbackChangePct: -0.45 },
   { code: "3034", name: "聯詠", sector: "半導體", weight: 7, fallbackPrice: 512, fallbackChangePct: 0.39 },
   { code: "2379", name: "瑞昱", sector: "半導體", weight: 6, fallbackPrice: 495, fallbackChangePct: 0.81 },
   { code: "3661", name: "世芯-KY", sector: "半導體", weight: 6, fallbackPrice: 2380, fallbackChangePct: 2.36 },
+  { code: "5274", name: "信驊", sector: "半導體", weight: 6, market: "otc", fallbackPrice: 3680, fallbackChangePct: 1.65 },
   { code: "3443", name: "創意", sector: "半導體", weight: 5, fallbackPrice: 1295, fallbackChangePct: -0.77 },
+  { code: "2449", name: "京元電", sector: "半導體", weight: 5, fallbackPrice: 118.5, fallbackChangePct: 1.28 },
+  { code: "6239", name: "力成", sector: "半導體", weight: 5, fallbackPrice: 126, fallbackChangePct: 0.4 },
   { code: "2408", name: "南亞科", sector: "半導體", weight: 5, fallbackPrice: 36.8, fallbackChangePct: -1.34 },
   { code: "6415", name: "矽力-KY", sector: "半導體", weight: 4, fallbackPrice: 412, fallbackChangePct: 1.48 },
+  { code: "2344", name: "華邦電", sector: "半導體", weight: 4, fallbackPrice: 18.2, fallbackChangePct: -0.55 },
+  { code: "3035", name: "智原", sector: "半導體", weight: 4, fallbackPrice: 248, fallbackChangePct: 0.81 },
+  { code: "2337", name: "旺宏", sector: "半導體", weight: 4, fallbackPrice: 21.6, fallbackChangePct: -0.92 },
 
-  // 2. 電子零組件
-  { code: "2308", name: "台達電", sector: "電子零組件", weight: 14, fallbackPrice: 405, fallbackChangePct: 1.0 },
-  { code: "2345", name: "智邦", sector: "電子零組件", weight: 9, fallbackPrice: 642, fallbackChangePct: 2.23 },
-  { code: "2383", name: "台光電", sector: "電子零組件", weight: 8, fallbackPrice: 538, fallbackChangePct: 1.51 },
-  { code: "3017", name: "奇鋐", sector: "電子零組件", weight: 7, fallbackPrice: 668, fallbackChangePct: 0.91 },
-  { code: "2327", name: "國巨", sector: "電子零組件", weight: 7, fallbackPrice: 560, fallbackChangePct: -0.53 },
-  { code: "3037", name: "欣興", sector: "電子零組件", weight: 6, fallbackPrice: 151, fallbackChangePct: -1.31 },
+  // 2. 電子零組件（次大區塊：7 檔）
+  { code: "2308", name: "台達電", sector: "電子零組件", weight: 15, fallbackPrice: 405, fallbackChangePct: 1.0 },
+  { code: "2383", name: "台光電", sector: "電子零組件", weight: 9, fallbackPrice: 538, fallbackChangePct: 1.51 },
+  { code: "3017", name: "奇鋐", sector: "電子零組件", weight: 8, fallbackPrice: 668, fallbackChangePct: 0.91 },
+  { code: "2327", name: "國巨", sector: "電子零組件", weight: 8, fallbackPrice: 560, fallbackChangePct: -0.53 },
+  { code: "3037", name: "欣興", sector: "電子零組件", weight: 7, fallbackPrice: 151, fallbackChangePct: -1.31 },
+  { code: "2368", name: "金像電", sector: "電子零組件", weight: 6, fallbackPrice: 218, fallbackChangePct: 1.87 },
+  { code: "2313", name: "華通", sector: "電子零組件", weight: 6, fallbackPrice: 69.5, fallbackChangePct: 0.72 },
 
-  // 3. 金融保險
+  // 3. 金融保險（次大區塊：8 檔）
   { code: "2881", name: "富邦金", sector: "金融保險", weight: 12, fallbackPrice: 91.5, fallbackChangePct: 0.55 },
   { code: "2882", name: "國泰金", sector: "金融保險", weight: 11, fallbackPrice: 68.4, fallbackChangePct: 0.29 },
   { code: "2891", name: "中信金", sector: "金融保險", weight: 9, fallbackPrice: 38.2, fallbackChangePct: -0.26 },
   { code: "2886", name: "兆豐金", sector: "金融保險", weight: 8, fallbackPrice: 39.8, fallbackChangePct: 0.0 },
   { code: "2884", name: "玉山金", sector: "金融保險", weight: 7, fallbackPrice: 27.6, fallbackChangePct: 0.36 },
   { code: "2885", name: "元大金", sector: "金融保險", weight: 7, fallbackPrice: 33.4, fallbackChangePct: 0.6 },
+  { code: "2880", name: "華南金", sector: "金融保險", weight: 6, fallbackPrice: 26.5, fallbackChangePct: 0.19 },
+  { code: "2892", name: "第一金", sector: "金融保險", weight: 6, fallbackPrice: 27.3, fallbackChangePct: -0.18 },
 
-  // 4. 電腦及週邊
+  // 4. 電腦及週邊（7 檔，含和碩、緯穎）
   { code: "2317", name: "鴻海", sector: "電腦及週邊", weight: 16, fallbackPrice: 199.5, fallbackChangePct: 1.27 },
   { code: "2382", name: "廣達", sector: "電腦及週邊", weight: 11, fallbackPrice: 294, fallbackChangePct: 0.68 },
+  { code: "6669", name: "緯穎", sector: "電腦及週邊", weight: 9, fallbackPrice: 2260, fallbackChangePct: 1.57 },
   { code: "3231", name: "緯創", sector: "電腦及週邊", weight: 7, fallbackPrice: 114.5, fallbackChangePct: -0.87 },
   { code: "2357", name: "華碩", sector: "電腦及週邊", weight: 7, fallbackPrice: 598, fallbackChangePct: 0.5 },
+  { code: "4938", name: "和碩", sector: "電腦及週邊", weight: 6, fallbackPrice: 96.4, fallbackChangePct: 0.31 },
   { code: "2356", name: "英業達", sector: "電腦及週邊", weight: 5, fallbackPrice: 49.6, fallbackChangePct: -0.4 },
 
-  // 5. 航運
+  // 5. 通信網路（6 檔，含智邦、聯亞、昇達科）
+  { code: "2412", name: "中華電", sector: "通信網路", weight: 11, fallbackPrice: 123.5, fallbackChangePct: 0.0 },
+  { code: "2345", name: "智邦", sector: "通信網路", weight: 10, fallbackPrice: 642, fallbackChangePct: 2.23 },
+  { code: "3045", name: "台灣大", sector: "通信網路", weight: 7, fallbackPrice: 112.5, fallbackChangePct: 0.45 },
+  { code: "4904", name: "遠傳", sector: "通信網路", weight: 6, fallbackPrice: 89.4, fallbackChangePct: 0.22 },
+  { code: "3081", name: "聯亞", sector: "通信網路", weight: 6, market: "otc", fallbackPrice: 318, fallbackChangePct: 2.91 },
+  { code: "3491", name: "昇達科", sector: "通信網路", weight: 6, market: "otc", fallbackPrice: 342, fallbackChangePct: 1.78 },
+
+  // 6. 航運（6 檔，含華航、星宇）
   { code: "2603", name: "長榮", sector: "航運", weight: 11, fallbackPrice: 229, fallbackChangePct: 2.69 },
   { code: "2609", name: "陽明", sector: "航運", weight: 7, fallbackPrice: 74.8, fallbackChangePct: 1.91 },
   { code: "2615", name: "萬海", sector: "航運", weight: 7, fallbackPrice: 86.2, fallbackChangePct: 1.41 },
   { code: "2618", name: "長榮航", sector: "航運", weight: 6, fallbackPrice: 42.1, fallbackChangePct: -0.71 },
+  { code: "2610", name: "華航", sector: "航運", weight: 6, fallbackPrice: 24.8, fallbackChangePct: 0.81 },
+  { code: "2646", name: "星宇", sector: "航運", weight: 5, fallbackPrice: 28.4, fallbackChangePct: 0.35 },
 
-  // 6. 塑膠與油電石化
+  // 7. 塑膠與油電石化（6 檔，含中石化、國喬）
   { code: "6505", name: "台塑化", sector: "塑膠與油電石化", weight: 10, fallbackPrice: 42.6, fallbackChangePct: 2.15 },
   { code: "1301", name: "台塑", sector: "塑膠與油電石化", weight: 8, fallbackPrice: 41.8, fallbackChangePct: 1.46 },
   { code: "1303", name: "南亞", sector: "塑膠與油電石化", weight: 8, fallbackPrice: 37.9, fallbackChangePct: 1.07 },
   { code: "1326", name: "台化", sector: "塑膠與油電石化", weight: 7, fallbackPrice: 34.5, fallbackChangePct: 0.88 },
+  { code: "1314", name: "中石化", sector: "塑膠與油電石化", weight: 5, fallbackPrice: 8.62, fallbackChangePct: -0.35 },
+  { code: "1312", name: "國喬", sector: "塑膠與油電石化", weight: 5, fallbackPrice: 12.85, fallbackChangePct: 0.78 },
 
-  // 7. 通信網路
-  { code: "2412", name: "中華電", sector: "通信網路", weight: 10, fallbackPrice: 123.5, fallbackChangePct: 0.0 },
-  { code: "3045", name: "台灣大", sector: "通信網路", weight: 7, fallbackPrice: 112.5, fallbackChangePct: 0.45 },
-  { code: "4904", name: "遠傳", sector: "通信網路", weight: 6, fallbackPrice: 89.4, fallbackChangePct: 0.22 },
+  // 8. 生技醫療（4 檔）
+  { code: "6446", name: "藥華藥", sector: "生技醫療", weight: 9, fallbackPrice: 618, fallbackChangePct: 1.48 },
+  { code: "6472", name: "保瑞", sector: "生技醫療", weight: 8, fallbackPrice: 745, fallbackChangePct: 0.95 },
+  { code: "1795", name: "美時", sector: "生技醫療", weight: 7, fallbackPrice: 268, fallbackChangePct: -0.74 },
+  { code: "4743", name: "合一", sector: "生技醫療", weight: 5, market: "otc", fallbackPrice: 104.5, fallbackChangePct: -1.42 },
+
+  // 9. 鋼鐵（4 檔）
+  { code: "2002", name: "中鋼", sector: "鋼鐵", weight: 10, fallbackPrice: 21.4, fallbackChangePct: -1.16 },
+  { code: "2027", name: "大成鋼", sector: "鋼鐵", weight: 7, fallbackPrice: 34.6, fallbackChangePct: 0.58 },
+  { code: "2006", name: "東和鋼鐵", sector: "鋼鐵", weight: 6, fallbackPrice: 73.2, fallbackChangePct: 0.27 },
+  { code: "2014", name: "中鴻", sector: "鋼鐵", weight: 5, fallbackPrice: 20.1, fallbackChangePct: -0.99 },
+
+  // 10. 玻璃陶瓷（3 檔）
+  { code: "1802", name: "台玻", sector: "玻璃陶瓷", weight: 9, fallbackPrice: 17.8, fallbackChangePct: 1.14 },
+  { code: "1806", name: "冠軍", sector: "玻璃陶瓷", weight: 6, fallbackPrice: 11.4, fallbackChangePct: -0.44 },
+  { code: "1810", name: "和成", sector: "玻璃陶瓷", weight: 5, fallbackPrice: 18.6, fallbackChangePct: 0.0 },
 ];
 
 const PROXY_BASE =
@@ -557,13 +593,15 @@ async function fetchCnyesTxfIndicator(def: IndicatorDef): Promise<MarketIndicato
           ? `今日收 ${formatTwTimeHHMM(tradeTs)}`
           : `前日 ${formatTwDateShort(tradeTs)}`;
 
-    const { start: sessionStart, end: sessionEnd } = getTaifexSessionBounds(tradeTs);
+    const bounds = getTaifexSessionBounds(tradeTs);
+    let sessionStart = bounds.start;
+    let sessionEnd = bounds.end;
     let sparkline: SparkPoint[] = [{ time: tradeTs, price }];
 
     try {
       const histRes = await fetch(
         cnyesWsUrl(
-          `/ws/api/v1/charting/history?symbol=TWF:TXF:FUTURES&resolution=5&from=${sessionEnd}&to=${sessionStart}`
+          `/ws/api/v1/charting/history?symbol=TWF:TXF:FUTURES&resolution=5&from=${bounds.end}&to=${bounds.start}`
         ),
         { signal: AbortSignal.timeout(5000) }
       );
@@ -575,13 +613,17 @@ async function fetchCnyesTxfIndicator(def: IndicatorDef): Promise<MarketIndicato
         for (let i = 0; i < Math.min(tsArr.length, closeArr.length); i++) {
           const t = Number(tsArr[i]);
           const p = Number(closeArr[i]);
-          if (Number.isFinite(t) && Number.isFinite(p) && t >= sessionStart && t <= sessionEnd) {
+          if (Number.isFinite(t) && Number.isFinite(p) && t >= bounds.start && t <= bounds.end) {
             pts.push({ time: t, price: p });
           }
         }
         pts.sort((a, b) => a.time - b.time);
         if (pts.length >= 1) {
           sparkline = downsamplePoints(pts, 36);
+          if (freshness !== "live" && sparkline.length >= 2) {
+            sessionStart = sparkline[0].time;
+            sessionEnd = sparkline[sparkline.length - 1].time;
+          }
         }
       }
     } catch {
@@ -633,6 +675,11 @@ async function fetchYahooIndicator(def: IndicatorDef): Promise<MarketIndicator> 
     const change = price - prevClose;
     const changePercent = prevClose > 0 ? (change / prevClose) * 100 : 0;
 
+    const { freshness, freshnessLabel, lastTradeTimeStr } = classifyFreshness(
+      meta.marketState,
+      meta.regularMarketTime
+    );
+
     const regularPeriod = meta.currentTradingPeriod?.regular;
     const rawTs: number[] = result?.timestamp ?? [];
     const rawCloses: Array<number | null> =
@@ -646,32 +693,53 @@ async function fetchYahooIndicator(def: IndicatorDef): Promise<MarketIndicator> 
       }
     }
 
-    const fallbackStart = pts[0]?.time ?? (meta.regularMarketTime || Math.floor(Date.now() / 1000)) - 16200;
-    const fallbackEnd = Math.max(
-      pts[pts.length - 1]?.time ?? fallbackStart + 16200,
-      fallbackStart + 16200
-    );
+    let finalPts: SparkPoint[];
+    let sessionStart: number;
+    let sessionEnd: number;
 
-    const sessionStart =
-      typeof regularPeriod?.start === "number" ? regularPeriod.start : fallbackStart;
-    const sessionEnd =
-      typeof regularPeriod?.end === "number" && regularPeriod.end > sessionStart
-        ? regularPeriod.end
-        : fallbackEnd;
+    if (freshness === "live") {
+      // 只有即時盤中才鎖定 X 軸為總開盤時間，忠實呈現當下開盤進度
+      const fallbackStart =
+        pts[0]?.time ?? (meta.regularMarketTime || Math.floor(Date.now() / 1000)) - 16200;
+      const fallbackEnd = Math.max(
+        pts[pts.length - 1]?.time ?? fallbackStart + 16200,
+        fallbackStart + 16200
+      );
+      sessionStart =
+        typeof regularPeriod?.start === "number" ? regularPeriod.start : fallbackStart;
+      sessionEnd =
+        typeof regularPeriod?.end === "number" && regularPeriod.end > sessionStart
+          ? regularPeriod.end
+          : fallbackEnd;
 
-    // 過濾出當前交易時段內的點，讓 X 軸忠實呈現開盤進度
-    const inSessionPts = pts.filter((p) => p.time >= sessionStart && p.time <= sessionEnd);
-    const finalPts =
-      inSessionPts.length >= 1
-        ? downsamplePoints(inSessionPts, 36)
-        : pts.length >= 1
-          ? downsamplePoints(pts, 36)
-          : [{ time: meta.regularMarketTime || sessionStart, price }];
-
-    const { freshness, freshnessLabel, lastTradeTimeStr } = classifyFreshness(
-      meta.marketState,
-      meta.regularMarketTime
-    );
+      const inSessionPts = pts.filter(
+        (p) => p.time >= sessionStart && p.time <= sessionEnd
+      );
+      if (inSessionPts.length >= 1) {
+        finalPts = downsamplePoints(inSessionPts, 36);
+      } else if (pts.length >= 2) {
+        finalPts = downsamplePoints(pts, 36);
+        sessionStart = finalPts[0].time;
+        sessionEnd = finalPts[finalPts.length - 1].time;
+      } else {
+        finalPts = [{ time: meta.regularMarketTime || sessionStart, price }];
+      }
+    } else {
+      // 非即時（今日收 / 盤前 / 盤後 / 前日）：呈現完整開收盤走勢，不鎖定下一個交易時段
+      if (pts.length >= 2) {
+        finalPts = downsamplePoints(pts, 36);
+        sessionStart = finalPts[0].time;
+        sessionEnd = finalPts[finalPts.length - 1].time;
+      } else {
+        const t = meta.regularMarketTime || Math.floor(Date.now() / 1000);
+        finalPts = [
+          { time: t - 3600, price: prevClose },
+          { time: t, price },
+        ];
+        sessionStart = t - 3600;
+        sessionEnd = t;
+      }
+    }
 
     return {
       id: def.id,
@@ -845,7 +913,9 @@ async function fetchTwseMisQuotes(): Promise<{
   live: boolean;
   label: string;
 } | null> {
-  const exCh = TW_STOCK_SEEDS.map((s) => `tse_${s.code}.tw`).join("|");
+  const exCh = TW_STOCK_SEEDS.map(
+    (s) => `${s.market === "otc" ? "otc" : "tse"}_${s.code}.tw`
+  ).join("|");
   try {
     const res = await fetch(
       twseMisUrl(
@@ -915,40 +985,71 @@ async function fetchTwseOpenApiQuotes(): Promise<{
   label: string;
 } | null> {
   try {
-    const res = await fetch(twseOpenUrl("/v1/exchangeReport/STOCK_DAY_ALL"), {
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!res.ok) return null;
-    const rows: Array<{
-      Code: string;
-      ClosingPrice: string;
-      Change: string;
-    }> = await res.json();
-    if (!Array.isArray(rows) || rows.length === 0) return null;
+    const [twseRes, tpexRes] = await Promise.allSettled([
+      fetch(twseOpenUrl("/v1/exchangeReport/STOCK_DAY_ALL"), {
+        signal: AbortSignal.timeout(8000),
+      }),
+      fetch(tpexOpenUrl("/v1/tpex_mainboard_quotes"), {
+        signal: AbortSignal.timeout(8000),
+      }),
+    ]);
 
-    const byCode = new Map(rows.map((r) => [r.Code, r]));
+    const byCode = new Map<string, { close: number; change: number }>();
+
+    if (twseRes.status === "fulfilled" && twseRes.value.ok) {
+      const rows: Array<{ Code: string; ClosingPrice: string; Change: string }> =
+        await twseRes.value.json();
+      if (Array.isArray(rows)) {
+        for (const r of rows) {
+          const close = parseFloat(r.ClosingPrice);
+          const change = parseFloat(r.Change);
+          if (r.Code && Number.isFinite(close) && Number.isFinite(change)) {
+            byCode.set(r.Code.trim(), { close, change });
+          }
+        }
+      }
+    }
+
+    if (tpexRes.status === "fulfilled" && tpexRes.value.ok) {
+      const rows: Array<{
+        SecuritiesCompanyCode: string;
+        Close: string;
+        Change: string;
+      }> = await tpexRes.value.json();
+      if (Array.isArray(rows)) {
+        for (const r of rows) {
+          const close = parseFloat(r.Close);
+          const change = parseFloat(r.Change);
+          if (
+            r.SecuritiesCompanyCode &&
+            Number.isFinite(close) &&
+            Number.isFinite(change)
+          ) {
+            byCode.set(r.SecuritiesCompanyCode.trim(), { close, change });
+          }
+        }
+      }
+    }
+
+    if (byCode.size === 0) return null;
+
     let hits = 0;
-
     const tiles: TwStockTile[] = TW_STOCK_SEEDS.map((seed) => {
       const row = byCode.get(seed.code);
       if (row) {
-        const close = parseFloat(row.ClosingPrice);
-        const change = parseFloat(row.Change);
-        if (Number.isFinite(close) && Number.isFinite(change)) {
-          const prevClose = close - change;
-          if (prevClose > 0) {
-            hits += 1;
-            return {
-              code: seed.code,
-              name: seed.name,
-              sector: seed.sector,
-              weight: seed.weight,
-              price: close,
-              prevClose,
-              changePercent: (change / prevClose) * 100,
-              isLive: true,
-            };
-          }
+        const prevClose = row.close - row.change;
+        if (prevClose > 0) {
+          hits += 1;
+          return {
+            code: seed.code,
+            name: seed.name,
+            sector: seed.sector,
+            weight: seed.weight,
+            price: row.close,
+            prevClose,
+            changePercent: (row.change / prevClose) * 100,
+            isLive: true,
+          };
         }
       }
       const prev = seed.fallbackPrice / (1 + seed.fallbackChangePct / 100);
@@ -965,7 +1066,7 @@ async function fetchTwseOpenApiQuotes(): Promise<{
     });
 
     if (hits >= Math.floor(TW_STOCK_SEEDS.length * 0.5)) {
-      return { tiles, live: true, label: "TWSE 盤後官方行情" };
+      return { tiles, live: true, label: "TWSE/TPEx 盤後行情" };
     }
     return null;
   } catch {
@@ -1033,7 +1134,8 @@ export async function fetchStockHoverDetail(
     return cached.data;
   }
 
-  const symbol = `${tile.code}.TW`;
+  const seedInfo = TW_STOCK_SEEDS.find((s) => s.code === tile.code);
+  const symbol = `${tile.code}.${seedInfo?.market === "otc" ? "TWO" : "TW"}`;
   try {
     const [intradayRes, histRes] = await Promise.all([
       fetch(
@@ -1066,15 +1168,20 @@ export async function fetchStockHoverDetail(
           pts.push({ time: tsArr[i], price: v });
         }
       }
+      const isLiveNow =
+        String(iResult?.meta?.marketState || "").toUpperCase() === "REGULAR";
       const reg = iResult?.meta?.currentTradingPeriod?.regular;
-      if (typeof reg?.start === "number" && typeof reg?.end === "number") {
-        sessionStart = reg.start;
-        sessionEnd = reg.end;
-      }
       if (pts.length >= 1) {
         intraday = downsamplePoints(pts, 32);
         high = Math.max(...pts.map((p) => p.price));
         low = Math.min(...pts.map((p) => p.price));
+        if (isLiveNow && typeof reg?.start === "number" && typeof reg?.end === "number") {
+          sessionStart = reg.start;
+          sessionEnd = reg.end;
+        } else if (intraday.length >= 2) {
+          sessionStart = intraday[0].time;
+          sessionEnd = intraday[intraday.length - 1].time;
+        }
       }
       if (typeof iResult?.meta?.chartPreviousClose === "number") {
         prevClose = iResult.meta.chartPreviousClose;
