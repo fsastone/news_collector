@@ -128,19 +128,32 @@ const SECTOR_GRID_SPAN: Record<string, string> = {
   玻璃陶瓷: "lg:col-span-4",
 };
 
-/**
- * 對數轉換權重：避免台積電等超大型權值股吃掉全部面積，同時保留市值大小層次。
- */
-function logTileWeight(weight: number): number {
-  return Math.max(1.1, Math.pow(Math.log10(Math.max(2, weight * 10)), 1.6));
+function formatMarketCap(capB: number): string {
+  if (!Number.isFinite(capB) || capB <= 0) return "—";
+  if (capB >= 10000) return `${(capB / 10000).toFixed(2)} 兆`;
+  return `${Math.round(capB).toLocaleString("en-US")} 億`;
+}
+
+function formatTurnover(turnoverB: number | null): string {
+  if (turnoverB === null || !Number.isFinite(turnoverB)) return "—";
+  if (turnoverB >= 100) return `${turnoverB.toFixed(1)} 億`;
+  return `${turnoverB.toFixed(2)} 億`;
 }
 
 /**
- * 將單一產業內的個股切分為均衡列（每列至少 2 檔，絕不出現單一個股獨佔一整列）。
- * 權值較高的個股排在較少檔數的前列（面積較大），中小型股排在較多檔數的後列。
+ * 冪次壓縮權重（cap^0.35）：
+ * - 直接反映真實動態市值（如創意 8,500 億明顯大於旺宏 4,000 億）
+ * - 同時壓縮極端值（台積電 27 兆不會吃光全部空間）
+ */
+function capTileWeight(marketCapB: number): number {
+  return Math.pow(Math.max(30, marketCapB), 0.35);
+}
+
+/**
+ * 將單一產業內的個股依「真實動態市值」由大到小切分為均衡列（每列至少 2 檔，絕不出現孤兒列）。
  */
 function packSectorRows(stocks: TwStockTile[], isMegaSector: boolean): TwStockTile[][] {
-  const sorted = [...stocks].sort((a, b) => b.weight - a.weight);
+  const sorted = [...stocks].sort((a, b) => b.marketCapB - a.marketCapB);
   const n = sorted.length;
   if (n <= 3) return [sorted];
   if (n === 4) return [sorted.slice(0, 2), sorted.slice(2, 4)];
@@ -440,6 +453,26 @@ export function LiveMarketSection({
     });
   }
 
+  function moveIndicator(id: string, delta: -1 | 1) {
+    setSelectedIds((prev) => {
+      const idx = prev.indexOf(id);
+      const target = idx + delta;
+      if (idx < 0 || target < 0 || target >= prev.length) return prev;
+      const next = [...prev];
+      [next[idx], next[target]] = [next[target], next[idx]];
+      saveSelectedIndicatorIds(next);
+      // 同步即時重排畫面上的指標陣列，不閃爍
+      setIndicators((cur) => {
+        const byId = new Map(cur.map((i) => [i.id, i]));
+        const reordered = next
+          .map((nid) => byId.get(nid))
+          .filter((x): x is MarketIndicator => Boolean(x));
+        return reordered.length > 0 ? reordered : cur;
+      });
+      return next;
+    });
+  }
+
   function handleResetDefaultIndicators() {
     const next = [...DEFAULT_SELECTED_INDICATOR_IDS];
     saveSelectedIndicatorIds(next);
@@ -680,7 +713,7 @@ export function LiveMarketSection({
                         >
                           {row.map((stock) => {
                             const style = getHeatmapTileStyle(stock.changePercent);
-                            const lWeight = logTileWeight(stock.weight);
+                            const lWeight = capTileWeight(stock.marketCapB);
                             const isMega = stock.code === "2330";
                             return (
                               <button
@@ -765,6 +798,22 @@ export function LiveMarketSection({
               >
                 {formatSignedPercent(hoveredTile.changePercent)}
               </div>
+            </div>
+          </div>
+
+          {/* 動態市值與當日成交值 */}
+          <div className="mt-2 grid grid-cols-2 gap-1.5 rounded-lg bg-slate-900/75 px-2.5 py-1.5 text-[11px]">
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-slate-500">市值</span>
+              <span className="font-mono font-semibold text-amber-200 tabular-nums">
+                {formatMarketCap(hoveredTile.marketCapB)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-slate-500">成交值</span>
+              <span className="font-mono font-semibold text-sky-200 tabular-nums">
+                {formatTurnover(hoveredTile.turnoverB)}
+              </span>
             </div>
           </div>
 
@@ -899,7 +948,52 @@ export function LiveMarketSection({
               </button>
             </div>
 
-            <div className="mt-4 max-h-[60vh] space-y-4 overflow-y-auto pr-1">
+            <div className="mt-4 max-h-[65vh] space-y-4 overflow-y-auto pr-1">
+              {/* 已選指標順序調整區 */}
+              <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-3">
+                <div className="mb-2 flex items-center justify-between text-xs font-semibold text-slate-300">
+                  <span>顯示順序（由左至右，點 ◀ / ▶ 調整）</span>
+                  <span className="text-[11px] font-normal text-slate-500">
+                    共 {selectedIds.length} 項
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {selectedIds.map((id, idx) => {
+                    const def = INDICATOR_CATALOG.find((d) => d.id === id);
+                    if (!def) return null;
+                    return (
+                      <div
+                        key={id}
+                        className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-100"
+                      >
+                        <span className="font-mono text-[10px] text-amber-400/80">
+                          {idx + 1}.
+                        </span>
+                        <span className="font-medium">{def.name}</span>
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => moveIndicator(id, -1)}
+                          title="往前移"
+                          className="rounded px-1 text-[10px] text-slate-300 hover:bg-slate-800 hover:text-white disabled:opacity-25"
+                        >
+                          ◀
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === selectedIds.length - 1}
+                          onClick={() => moveIndicator(id, 1)}
+                          title="往後移"
+                          className="rounded px-1 text-[10px] text-slate-300 hover:bg-slate-800 hover:text-white disabled:opacity-25"
+                        >
+                          ▶
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
               {categories.map((cat) => {
                 const items = INDICATOR_CATALOG.filter((d) => d.category === cat);
                 return (

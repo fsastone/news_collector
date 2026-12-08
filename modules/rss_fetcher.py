@@ -59,7 +59,18 @@ def fetch_all_news(sources: List[NewsSource], return_diagnostics: bool = False):
     """主函數：依據來源清單抓取所有新聞 (支援標準 RSS 與鉅亨網 JSON API)"""
     all_news = []
     diagnostics = []
-    headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
+    headers = {
+        'User-Agent': (
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
+            'AppleWebKit/537.36 (KHTML, like Gecko) '
+            'Chrome/131.0.0.0 Safari/537.36'
+        ),
+        'Accept': 'application/rss+xml, application/xml, text/xml, application/json;q=0.9, */*;q=0.8',
+        'Accept-Language': 'zh-TW,zh;q=0.9,en-US;q=0.8,en;q=0.7',
+        'Cache-Control': 'no-cache',
+        'Pragma': 'no-cache',
+    }
+    last_host = ""
 
     time_limit_utc = datetime.now(timezone.utc) - timedelta(hours=24)
     gmt8_tz = timezone(timedelta(hours=8))
@@ -74,8 +85,20 @@ def fetch_all_news(sources: List[NewsSource], return_diagnostics: bool = False):
         src_type = getattr(source, "source_type", "rss")
         t0 = time.time()
 
+        # 同網域連續請求時稍作間隔，避免觸發 WAF 速率保護
         try:
-            response = requests.get(target_url, headers=headers, timeout=10)
+            current_host = target_url.split("/")[2] if "://" in target_url else ""
+            if current_host and current_host == last_host:
+                time.sleep(0.35)
+            last_host = current_host
+        except Exception:
+            pass
+
+        try:
+            req_headers = dict(headers)
+            if src_type == "cnyes_api":
+                req_headers['Referer'] = 'https://news.cnyes.com/'
+            response = requests.get(target_url, headers=req_headers, timeout=12)
             response.raise_for_status()
 
             if src_type == "cnyes_api":

@@ -95,9 +95,9 @@ SOURCE_CONFIG = [
         locale="zh-TW",
     ),
     NewsSource(
-        name="鉅亨網: 國際總經",
+        name="鉅亨網: 國際股",
         region="全球經濟",
-        url="https://api.cnyes.com/media/api/v1/newslist/category/wd_macro?limit=25",
+        url="https://api.cnyes.com/media/api/v1/newslist/category/wd_stock?limit=25",
         max_items=15,
         source_type="cnyes_api",
         locale="zh-TW",

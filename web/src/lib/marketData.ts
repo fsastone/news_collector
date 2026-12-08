@@ -41,6 +41,8 @@ export interface TwStockTile {
   name: string;
   sector: string;
   weight: number;
+  marketCapB: number;       // 動態市值（億元台幣）
+  turnoverB: number | null; // 當日成交值（億元台幣）
   price: number;
   prevClose: number;
   changePercent: number;
@@ -693,6 +695,36 @@ async function fetchYahooIndicator(def: IndicatorDef): Promise<MarketIndicator> 
       }
     }
 
+    // 若 range=1d 點數過少（例如 VIX 剛切換全球盤時只有 1~3 點），改抓 5d/15m 取最近一個完整交易日曲線
+    if (pts.length < 6) {
+      try {
+        const fbRes = await fetch(
+          yahooUrl(`/v8/finance/chart/${encoded}?interval=15m&range=5d`),
+          { signal: AbortSignal.timeout(5000) }
+        );
+        if (fbRes.ok) {
+          const fbJson = await fbRes.json();
+          const fbResult = fbJson?.chart?.result?.[0];
+          const fbTs: number[] = fbResult?.timestamp ?? [];
+          const fbCloses: Array<number | null> =
+            fbResult?.indicators?.quote?.[0]?.close ?? [];
+          const fbPts: SparkPoint[] = [];
+          for (let i = 0; i < Math.min(fbTs.length, fbCloses.length); i++) {
+            const p = fbCloses[i];
+            if (typeof p === "number" && Number.isFinite(p)) {
+              fbPts.push({ time: fbTs[i], price: p });
+            }
+          }
+          if (fbPts.length >= 6) {
+            pts.length = 0;
+            pts.push(...fbPts.slice(-36));
+          }
+        }
+      } catch {
+        // ignore fallback error
+      }
+    }
+
     let finalPts: SparkPoint[];
     let sessionStart: number;
     let sessionEnd: number;
@@ -866,6 +898,101 @@ export async function fetchSelectedIndicators(
   return { indicators, anyLive, updatedAt };
 }
 
+const ISSUED_SHARES_STORAGE_KEY = "news_collector_tw_issued_shares_v1";
+const ISSUED_SHARES_TTL_MS = 7 * 24 * 3600_000;
+let issuedSharesMem: Record<string, number> | null = null;
+
+/**
+ * 讀取 TWSE (t187ap03_L) 與 TPEx (mopsfin_t187ap03_O) 官方已發行普通股數，
+ * 搭配即時股價計算動態市值：marketCapB (億元) = (已發行股數 × 即時股價) / 1e8
+ */
+async function loadTaiwanIssuedShares(): Promise<Record<string, number>> {
+  if (issuedSharesMem) return issuedSharesMem;
+
+  try {
+    const raw = localStorage.getItem(ISSUED_SHARES_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { ts: number; data: Record<string, number> };
+      if (parsed?.data && Date.now() - parsed.ts < ISSUED_SHARES_TTL_MS) {
+        issuedSharesMem = parsed.data;
+        return issuedSharesMem;
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  const sharesMap: Record<string, number> = {};
+  const [twseRes, tpexRes] = await Promise.allSettled([
+    fetch(twseOpenUrl("/v1/opendata/t187ap03_L"), {
+      signal: AbortSignal.timeout(8000),
+    }),
+    fetch(tpexOpenUrl("/v1/mopsfin_t187ap03_O"), {
+      signal: AbortSignal.timeout(8000),
+    }),
+  ]);
+
+  const parseShareRow = (row: Record<string, string>) => {
+    const code = (row["公司代號"] || row["SecuritiesCompanyCode"] || "").trim();
+    if (!code) return;
+    const rawShares = Number(
+      String(row["已發行普通股數或TDR原股發行股數"] || "").replace(/,/g, "")
+    );
+    if (Number.isFinite(rawShares) && rawShares > 0) {
+      sharesMap[code] = rawShares;
+      return;
+    }
+    const rawCapital = Number(String(row["實收資本額"] || "").replace(/,/g, ""));
+    if (Number.isFinite(rawCapital) && rawCapital > 0) {
+      sharesMap[code] = rawCapital / 10; // 台股面額多為 10 元
+    }
+  };
+
+  if (twseRes.status === "fulfilled" && twseRes.value.ok) {
+    try {
+      const rows = (await twseRes.value.json()) as Array<Record<string, string>>;
+      if (Array.isArray(rows)) rows.forEach(parseShareRow);
+    } catch {
+      // ignore
+    }
+  }
+  if (tpexRes.status === "fulfilled" && tpexRes.value.ok) {
+    try {
+      const rows = (await tpexRes.value.json()) as Array<Record<string, string>>;
+      if (Array.isArray(rows)) rows.forEach(parseShareRow);
+    } catch {
+      // ignore
+    }
+  }
+
+  if (Object.keys(sharesMap).length > 100) {
+    issuedSharesMem = sharesMap;
+    try {
+      localStorage.setItem(
+        ISSUED_SHARES_STORAGE_KEY,
+        JSON.stringify({ ts: Date.now(), data: sharesMap })
+      );
+    } catch {
+      // ignore
+    }
+  }
+  return sharesMap;
+}
+
+function estimateMarketCapB(
+  code: string,
+  price: number,
+  fallbackWeight: number,
+  sharesMap: Record<string, number>
+): number {
+  const shares = sharesMap[code];
+  if (shares && shares > 0 && Number.isFinite(price) && price > 0) {
+    return (shares * price) / 1e8;
+  }
+  // 離線備援估算市值（億元）
+  return Math.max(50, fallbackWeight * 400);
+}
+
 function groupIntoSectors(tiles: TwStockTile[]): TwSectorGroup[] {
   const map = new Map<string, TwStockTile[]>();
   for (const tile of tiles) {
@@ -876,30 +1003,40 @@ function groupIntoSectors(tiles: TwStockTile[]): TwSectorGroup[] {
 
   const groups: TwSectorGroup[] = [];
   for (const [sector, stocks] of map.entries()) {
-    const totalWeight = stocks.reduce((sum, s) => sum + s.weight, 0);
+    // 動態依真實市值（marketCapB）由大到小排序
+    const sortedStocks = [...stocks].sort((a, b) => b.marketCapB - a.marketCapB);
+    const totalCap = sortedStocks.reduce((sum, s) => sum + s.marketCapB, 0);
     const weightedChangePercent =
-      totalWeight > 0
-        ? stocks.reduce((sum, s) => sum + s.changePercent * s.weight, 0) /
-          totalWeight
+      totalCap > 0
+        ? sortedStocks.reduce((sum, s) => sum + s.changePercent * s.marketCapB, 0) /
+          totalCap
         : 0;
     groups.push({
       sector,
       weightedChangePercent,
-      totalWeight,
-      stocks,
+      totalWeight: totalCap,
+      stocks: sortedStocks,
     });
   }
   return groups;
 }
 
-function buildFallbackTiles(): TwStockTile[] {
+function buildFallbackTiles(sharesMap: Record<string, number>): TwStockTile[] {
   return TW_STOCK_SEEDS.map((seed) => {
     const prevClose = seed.fallbackPrice / (1 + seed.fallbackChangePct / 100);
+    const capB = estimateMarketCapB(
+      seed.code,
+      seed.fallbackPrice,
+      seed.weight,
+      sharesMap
+    );
     return {
       code: seed.code,
       name: seed.name,
       sector: seed.sector,
       weight: seed.weight,
+      marketCapB: capB,
+      turnoverB: null,
       price: seed.fallbackPrice,
       prevClose,
       changePercent: seed.fallbackChangePct,
@@ -908,7 +1045,9 @@ function buildFallbackTiles(): TwStockTile[] {
   });
 }
 
-async function fetchTwseMisQuotes(): Promise<{
+async function fetchTwseMisQuotes(
+  sharesMap: Record<string, number>
+): Promise<{
   tiles: TwStockTile[];
   live: boolean;
   label: string;
@@ -943,6 +1082,11 @@ async function fetchTwseMisQuotes(): Promise<{
           const bid = parseFloat((row.b || "").split("_")[0]);
           price = Number.isFinite(bid) ? bid : prevClose;
         }
+        const lots = parseFloat(row.v); // 累積成交量（張）
+        const turnoverB =
+          Number.isFinite(lots) && Number.isFinite(price)
+            ? (lots * 1000 * price) / 1e8
+            : null;
         if (Number.isFinite(price) && Number.isFinite(prevClose) && prevClose > 0) {
           liveHits += 1;
           return {
@@ -950,6 +1094,8 @@ async function fetchTwseMisQuotes(): Promise<{
             name: seed.name,
             sector: seed.sector,
             weight: seed.weight,
+            marketCapB: estimateMarketCapB(seed.code, price, seed.weight, sharesMap),
+            turnoverB,
             price,
             prevClose,
             changePercent: ((price - prevClose) / prevClose) * 100,
@@ -963,6 +1109,13 @@ async function fetchTwseMisQuotes(): Promise<{
         name: seed.name,
         sector: seed.sector,
         weight: seed.weight,
+        marketCapB: estimateMarketCapB(
+          seed.code,
+          seed.fallbackPrice,
+          seed.weight,
+          sharesMap
+        ),
+        turnoverB: null,
         price: seed.fallbackPrice,
         prevClose: prev,
         changePercent: seed.fallbackChangePct,
@@ -979,7 +1132,9 @@ async function fetchTwseMisQuotes(): Promise<{
   }
 }
 
-async function fetchTwseOpenApiQuotes(): Promise<{
+async function fetchTwseOpenApiQuotes(
+  sharesMap: Record<string, number>
+): Promise<{
   tiles: TwStockTile[];
   live: boolean;
   label: string;
@@ -994,17 +1149,29 @@ async function fetchTwseOpenApiQuotes(): Promise<{
       }),
     ]);
 
-    const byCode = new Map<string, { close: number; change: number }>();
+    const byCode = new Map<
+      string,
+      { close: number; change: number; turnoverB: number | null }
+    >();
 
     if (twseRes.status === "fulfilled" && twseRes.value.ok) {
-      const rows: Array<{ Code: string; ClosingPrice: string; Change: string }> =
-        await twseRes.value.json();
+      const rows: Array<{
+        Code: string;
+        ClosingPrice: string;
+        Change: string;
+        TradeValue?: string;
+      }> = await twseRes.value.json();
       if (Array.isArray(rows)) {
         for (const r of rows) {
           const close = parseFloat(r.ClosingPrice);
           const change = parseFloat(r.Change);
+          const tv = parseFloat(String(r.TradeValue || "").replace(/,/g, ""));
           if (r.Code && Number.isFinite(close) && Number.isFinite(change)) {
-            byCode.set(r.Code.trim(), { close, change });
+            byCode.set(r.Code.trim(), {
+              close,
+              change,
+              turnoverB: Number.isFinite(tv) ? tv / 1e8 : null,
+            });
           }
         }
       }
@@ -1015,17 +1182,25 @@ async function fetchTwseOpenApiQuotes(): Promise<{
         SecuritiesCompanyCode: string;
         Close: string;
         Change: string;
+        TransactionAmount?: string;
       }> = await tpexRes.value.json();
       if (Array.isArray(rows)) {
         for (const r of rows) {
           const close = parseFloat(r.Close);
           const change = parseFloat(r.Change);
+          const tv = parseFloat(
+            String(r.TransactionAmount || "").replace(/,/g, "")
+          );
           if (
             r.SecuritiesCompanyCode &&
             Number.isFinite(close) &&
             Number.isFinite(change)
           ) {
-            byCode.set(r.SecuritiesCompanyCode.trim(), { close, change });
+            byCode.set(r.SecuritiesCompanyCode.trim(), {
+              close,
+              change,
+              turnoverB: Number.isFinite(tv) ? tv / 1e8 : null,
+            });
           }
         }
       }
@@ -1045,6 +1220,13 @@ async function fetchTwseOpenApiQuotes(): Promise<{
             name: seed.name,
             sector: seed.sector,
             weight: seed.weight,
+            marketCapB: estimateMarketCapB(
+              seed.code,
+              row.close,
+              seed.weight,
+              sharesMap
+            ),
+            turnoverB: row.turnoverB,
             price: row.close,
             prevClose,
             changePercent: (row.change / prevClose) * 100,
@@ -1058,6 +1240,13 @@ async function fetchTwseOpenApiQuotes(): Promise<{
         name: seed.name,
         sector: seed.sector,
         weight: seed.weight,
+        marketCapB: estimateMarketCapB(
+          seed.code,
+          seed.fallbackPrice,
+          seed.weight,
+          sharesMap
+        ),
+        turnoverB: null,
         price: seed.fallbackPrice,
         prevClose: prev,
         changePercent: seed.fallbackChangePct,
@@ -1093,11 +1282,12 @@ export async function fetchTaiwanHeatmap(forceRefresh = false): Promise<{
     };
   }
 
-  let heatmapRes = await fetchTwseMisQuotes();
+  const sharesMap = await loadTaiwanIssuedShares();
+  let heatmapRes = await fetchTwseMisQuotes(sharesMap);
   if (!heatmapRes) {
-    heatmapRes = await fetchTwseOpenApiQuotes();
+    heatmapRes = await fetchTwseOpenApiQuotes(sharesMap);
   }
-  const tiles = heatmapRes ? heatmapRes.tiles : buildFallbackTiles();
+  const tiles = heatmapRes ? heatmapRes.tiles : buildFallbackTiles(sharesMap);
   const sectors = groupIntoSectors(tiles);
   const heatmapLive = Boolean(heatmapRes?.live);
   const heatmapSourceLabel = heatmapRes?.label ?? "Demo 模擬行情";
