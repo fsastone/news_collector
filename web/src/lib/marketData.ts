@@ -12,6 +12,7 @@ export interface IndicatorDef {
   category: "台股" | "亞股" | "美股" | "能源" | "避險" | "匯率";
   unit: string;
   source: "yahoo" | "cnyes_txf";
+  is24h?: boolean;
   fallbackPrice: number;
   fallbackChangePct: number;
   fallbackSparkline: number[];
@@ -170,6 +171,7 @@ export const INDICATOR_CATALOG: IndicatorDef[] = [
     category: "能源",
     unit: "USD",
     source: "yahoo",
+    is24h: true,
     fallbackPrice: 73.45,
     fallbackChangePct: 1.56,
     fallbackSparkline: [72.3, 72.4, 72.55, 72.5, 72.8, 73.0, 73.1, 73.25, 73.3, 73.45],
@@ -181,6 +183,7 @@ export const INDICATOR_CATALOG: IndicatorDef[] = [
     category: "能源",
     unit: "USD",
     source: "yahoo",
+    is24h: true,
     fallbackPrice: 69.82,
     fallbackChangePct: 1.38,
     fallbackSparkline: [68.85, 68.9, 69.05, 69.1, 69.3, 69.45, 69.5, 69.62, 69.75, 69.82],
@@ -192,6 +195,7 @@ export const INDICATOR_CATALOG: IndicatorDef[] = [
     category: "能源",
     unit: "USD",
     source: "yahoo",
+    is24h: true,
     fallbackPrice: 3.18,
     fallbackChangePct: -1.85,
     fallbackSparkline: [3.24, 3.25, 3.22, 3.23, 3.21, 3.2, 3.19, 3.2, 3.19, 3.18],
@@ -203,6 +207,7 @@ export const INDICATOR_CATALOG: IndicatorDef[] = [
     category: "避險",
     unit: "USD",
     source: "yahoo",
+    is24h: true,
     fallbackPrice: 2658.4,
     fallbackChangePct: 0.74,
     fallbackSparkline: [2639, 2642, 2640, 2645, 2648, 2651, 2649, 2654, 2656, 2658.4],
@@ -214,6 +219,7 @@ export const INDICATOR_CATALOG: IndicatorDef[] = [
     category: "避險",
     unit: "指數",
     source: "yahoo",
+    is24h: true,
     fallbackPrice: 13.85,
     fallbackChangePct: -3.42,
     fallbackSparkline: [14.34, 14.28, 14.2, 14.15, 14.08, 14.02, 13.98, 13.92, 13.88, 13.85],
@@ -225,6 +231,7 @@ export const INDICATOR_CATALOG: IndicatorDef[] = [
     category: "匯率",
     unit: "指數",
     source: "yahoo",
+    is24h: true,
     fallbackPrice: 106.25,
     fallbackChangePct: -0.24,
     fallbackSparkline: [106.5, 106.48, 106.42, 106.45, 106.38, 106.35, 106.3, 106.32, 106.28, 106.25],
@@ -236,6 +243,7 @@ export const INDICATOR_CATALOG: IndicatorDef[] = [
     category: "匯率",
     unit: "TWD",
     source: "yahoo",
+    is24h: true,
     fallbackPrice: 32.42,
     fallbackChangePct: -0.15,
     fallbackSparkline: [32.47, 32.46, 32.48, 32.45, 32.44, 32.45, 32.43, 32.44, 32.43, 32.42],
@@ -459,7 +467,8 @@ function isSameTaipeiDay(epochSec: number): boolean {
  */
 function classifyFreshness(
   marketState?: string,
-  regularMarketTime?: number
+  regularMarketTime?: number,
+  is24h = false
 ): { freshness: MarketFreshness; freshnessLabel: string; lastTradeTimeStr: string } {
   const nowSec = Math.floor(Date.now() / 1000);
   const tradeSec = regularMarketTime || nowSec;
@@ -467,6 +476,22 @@ function classifyFreshness(
   const timeStr = formatTwDateTime(tradeSec);
   const hhmm = formatTwTimeHHMM(tradeSec);
   const state = (marketState || "").toUpperCase();
+
+  // 23~24 小時商品（原油、黃金、天然氣、VIX、匯率）：考量 Yahoo 免費報價延遲 10-15 分鐘，90 分鐘內有報價皆屬「即時」
+  if (is24h) {
+    if (ageMinutes <= 90) {
+      return {
+        freshness: "live",
+        freshnessLabel: "即時",
+        lastTradeTimeStr: `24H 交易中（最新 ${timeStr}）`,
+      };
+    }
+    return {
+      freshness: "prev_day",
+      freshnessLabel: `休市 ${formatTwDateShort(tradeSec)}`,
+      lastTradeTimeStr: `休市前最後報價 ${timeStr}`,
+    };
+  }
 
   if (state === "REGULAR" && ageMinutes <= 35) {
     return {
@@ -679,7 +704,8 @@ async function fetchYahooIndicator(def: IndicatorDef): Promise<MarketIndicator> 
 
     const { freshness, freshnessLabel, lastTradeTimeStr } = classifyFreshness(
       meta.marketState,
-      meta.regularMarketTime
+      meta.regularMarketTime,
+      Boolean(def.is24h)
     );
 
     const regularPeriod = meta.currentTradingPeriod?.regular;
@@ -695,8 +721,8 @@ async function fetchYahooIndicator(def: IndicatorDef): Promise<MarketIndicator> 
       }
     }
 
-    // 若 range=1d 點數過少（例如 VIX 剛切換全球盤時只有 1~3 點），改抓 5d/15m 取最近一個完整交易日曲線
-    if (pts.length < 6) {
+    // 若 range=1d 點數過少（例如 VIX / 期貨剛切換交易日），補抓 5d/15m 取過去約 12 小時（48 筆）詳細曲線
+    if (pts.length < 12) {
       try {
         const fbRes = await fetch(
           yahooUrl(`/v8/finance/chart/${encoded}?interval=15m&range=5d`),
@@ -715,9 +741,9 @@ async function fetchYahooIndicator(def: IndicatorDef): Promise<MarketIndicator> 
               fbPts.push({ time: fbTs[i], price: p });
             }
           }
-          if (fbPts.length >= 6) {
+          if (fbPts.length >= 8) {
             pts.length = 0;
-            pts.push(...fbPts.slice(-36));
+            pts.push(...fbPts.slice(-48));
           }
         }
       } catch {
@@ -729,7 +755,22 @@ async function fetchYahooIndicator(def: IndicatorDef): Promise<MarketIndicator> 
     let sessionStart: number;
     let sessionEnd: number;
 
-    if (freshness === "live") {
+    if (def.is24h) {
+      // 23~24H 商品（原油、黃金、天然氣、VIX、匯率）：直接呈現最近 12~24 小時滾動走勢，不鎖空盤
+      if (pts.length >= 2) {
+        finalPts = downsamplePoints(pts.slice(-48), 40);
+        sessionStart = finalPts[0].time;
+        sessionEnd = finalPts[finalPts.length - 1].time;
+      } else {
+        const t = meta.regularMarketTime || Math.floor(Date.now() / 1000);
+        finalPts = [
+          { time: t - 3600, price: prevClose },
+          { time: t, price },
+        ];
+        sessionStart = t - 3600;
+        sessionEnd = t;
+      }
+    } else if (freshness === "live") {
       // 只有即時盤中才鎖定 X 軸為總開盤時間，忠實呈現當下開盤進度
       const fallbackStart =
         pts[0]?.time ?? (meta.regularMarketTime || Math.floor(Date.now() / 1000)) - 16200;

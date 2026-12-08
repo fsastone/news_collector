@@ -52,20 +52,22 @@ SOURCE_CONFIG = [
         max_items=45
     ),
     
-    # S&P Global 系列
-    NewsSource(name="S&P Global: Crude", region="全球經濟", url="https://www.spglobal.com/commodity-insights/en/rss/oil-crude", max_items=10),
-    NewsSource(name="S&P Global: Products", region="全球經濟", url="https://www.spglobal.com/commodity-insights/en/rss/oil-refined-products", max_items=10),
-    NewsSource(name="S&P Global: Chemicals", region="全球經濟", url="https://www.spglobal.com/commodity-insights/en/rss/chemicals", max_items=10),
-    NewsSource(name="S&P Global: Metals", region="全球經濟", url="https://www.spglobal.com/commodity-insights/en/rss/metals", max_items=5),
-    NewsSource(name="S&P Global: Shipping", region="全球經濟", url="https://www.spglobal.com/commodity-insights/en/rss/shipping", max_items=10),
+    # S&P Global 系列（原站直連受 Cloudflare/Akamai 403 阻擋，改由 Google News site: 穩定抓取）
+    NewsSource(
+        name="S&P Global (Google News)",
+        region="全球經濟",
+        google_keywords=["Crude Oil", "Refining", "Petrochemical", "Chemicals", "Shipping", "LNG"],
+        site_filter="spglobal.com",
+        max_items=25,
+    ),
     
     # 國際綜合媒體
     NewsSource(name="The Diplomat", region="全球經濟", url="https://thediplomat.com/feed", max_items=20),
     NewsSource(name="Asia Times", region="全球經濟", url="https://asiatimes.com/feed", max_items=20),
     NewsSource(name="Dow Jones World", region="全球經濟", url="https://feeds.content.dowjones.io/public/rss/RSSWorldNews", max_items=20),
     NewsSource(name="BBC World", region="全球經濟", url="https://feeds.bbci.co.uk/news/world/rss.xml", max_items=20),
-    NewsSource(name="The Guardian World", region="全球經濟", url="https://theguardian.com/world/rss", max_items=20),
-    NewsSource(name="Japan Today", region="全球經濟", url="https://japantoday.com/feed", max_items=25),
+    NewsSource(name="The Guardian World (Google News)", region="全球經濟", site_filter="theguardian.com", max_items=20),
+    NewsSource(name="Japan Today (Google News)", region="全球經濟", site_filter="japantoday.com", max_items=20),
     NewsSource(name="Investing.com", region="全球經濟", url="https://www.investing.com/rss/news.rss", max_items=20),
     NewsSource(name="SCMP: China & Asia", region="全球經濟", url="https://www.scmp.com/rss/4/feed/", max_items=20),
     NewsSource(name="SCMP: Business", region="全球經濟", url="https://www.scmp.com/rss/318421/feed/", max_items=15),
@@ -73,7 +75,6 @@ SOURCE_CONFIG = [
     NewsSource(name="Yahoo Finance", region="全球經濟", url="https://finance.yahoo.com/news/rssindex", max_items=20),
     NewsSource(name="Yahoo News", region="全球經濟", url="https://news.yahoo.com/rss/", max_items=20),
     NewsSource(name="Japan Times", region="全球經濟", url="https://www.japantimes.co.jp/feed/", max_items=25),
-    NewsSource(name="News on Japan", region="全球經濟", url="https://newsonjapan.com/rss/top.xml", max_items=20),
     NewsSource(name="NBC News", region="全球經濟", url="https://feeds.nbcnews.com/nbcnews/public/news", max_items=20),
     NewsSource(name="CNBC", region="全球經濟", url="https://www.cnbc.com/id/100727362/device/rss/rss.html", max_items=20),
     NewsSource(name="CBS News", region="全球經濟", url="https://www.cbsnews.com/latest/rss/world", max_items=20),
@@ -95,11 +96,10 @@ SOURCE_CONFIG = [
         locale="zh-TW",
     ),
     NewsSource(
-        name="鉅亨網: 國際股",
+        name="鉅亨網: 美股與國際 (Google News)",
         region="全球經濟",
-        url="https://api.cnyes.com/media/api/v1/newslist/category/wd_stock?limit=25",
+        site_filter="news.cnyes.com",
         max_items=15,
-        source_type="cnyes_api",
         locale="zh-TW",
     ),
     NewsSource(
