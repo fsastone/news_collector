@@ -341,7 +341,7 @@ export function DashboardPage({
           </div>
         ) : (
           <>
-            <div className="grid gap-4 md:grid-cols-2">
+            <div className="grid gap-2.5 md:grid-cols-2 xl:grid-cols-3">
               {sortedItems.map((item) => (
                 <BriefingCard
                   key={`${item.original_id}-${item.title_cn}`}

@@ -1,5 +1,4 @@
-import { useState } from "react";
-import { Clock, ExternalLink, Globe2, Languages, Star } from "lucide-react";
+import { Clock, Star } from "lucide-react";
 import type { BriefingItem } from "../types";
 
 interface BriefingCardProps {
@@ -16,105 +15,81 @@ const REGION_STYLES: Record<string, string> = {
 };
 
 export function BriefingCard({ item }: BriefingCardProps) {
-  const [showOriginal, setShowOriginal] = useState(false);
   const regionBadge =
     REGION_STYLES[item.region] || "bg-slate-700/60 text-slate-300 border-slate-600";
   const isCritical = item.importance_score >= 5;
+  const originalTooltip = item.original_title
+    ? `原文標題：${item.original_title}`
+    : undefined;
 
   return (
     <article
-      className={`group flex flex-col justify-between rounded-xl border p-5 transition-all duration-200 ${
+      className={`group flex flex-col rounded-xl border px-3.5 py-3 transition-all duration-150 ${
         isCritical
-          ? "border-amber-500/35 bg-slate-900/90 shadow-lg shadow-amber-950/20 hover:border-amber-400/60"
-          : "border-slate-800 bg-slate-900/60 hover:border-slate-700 hover:bg-slate-900/85"
+          ? "border-amber-500/35 bg-slate-900/90 shadow-md shadow-amber-950/20 hover:border-amber-400/60"
+          : "border-slate-800/90 bg-slate-900/60 hover:border-slate-700 hover:bg-slate-900/85"
       }`}
     >
-      <div>
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <span
-              className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium ${regionBadge}`}
-            >
-              {item.region}
-            </span>
-            <span
-              className={`inline-flex items-center gap-0.5 rounded-md px-2 py-0.5 text-xs font-semibold ${
-                isCritical
-                  ? "bg-amber-500/20 text-amber-300"
-                  : "bg-slate-800 text-slate-300"
-              }`}
-              title={`重要性評分：${item.importance_score}/5`}
-            >
-              {Array.from({ length: Math.min(Math.max(item.importance_score, 1), 5) }).map(
-                (_, i) => (
-                  <Star
-                    key={i}
-                    className={`h-3 w-3 ${
-                      isCritical ? "fill-amber-400 text-amber-400" : "fill-sky-400 text-sky-400"
-                    }`}
-                  />
-                )
-              )}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-3 text-xs text-slate-400">
-            <span className="inline-flex items-center gap-1">
-              <Clock className="h-3 w-3" />
-              {item.date}
-            </span>
-          </div>
+      {/* 精簡頂列：地區 + 評分 + 時間 */}
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <span
+            className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-medium leading-none ${regionBadge}`}
+          >
+            {item.region}
+          </span>
+          <span
+            className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-semibold leading-none ${
+              isCritical
+                ? "bg-amber-500/20 text-amber-300"
+                : "bg-slate-800 text-slate-300"
+            }`}
+            title={`重要性評分：${item.importance_score}/5`}
+          >
+            {Array.from({
+              length: Math.min(Math.max(item.importance_score, 1), 5),
+            }).map((_, i) => (
+              <Star
+                key={i}
+                className={`h-2.5 w-2.5 ${
+                  isCritical
+                    ? "fill-amber-400 text-amber-400"
+                    : "fill-sky-400 text-sky-400"
+                }`}
+              />
+            ))}
+          </span>
         </div>
 
-        <h3 className="mb-2.5 text-base font-semibold leading-snug text-slate-100 group-hover:text-amber-200">
+        <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[11px] text-slate-500">
+          <Clock className="h-3 w-3" />
+          {item.date}
+        </span>
+      </div>
+
+      {/* 標題與來源同行（來源靠右對齊，原文標題以 Tooltip 呈現） */}
+      <div className="mb-1.5 flex items-baseline justify-between gap-3">
+        <h3 className="min-w-0 flex-1 text-sm font-semibold leading-snug text-slate-100 group-hover:text-amber-200">
           <a
             href={item.url}
             target="_blank"
             rel="noopener noreferrer"
+            title={originalTooltip}
             className="hover:underline"
           >
             {item.title_cn}
           </a>
         </h3>
-
-        <p className="text-sm leading-relaxed text-slate-300">{item.summary}</p>
-
-        {showOriginal && item.original_title && (
-          <div className="mt-3 rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-2 text-xs text-slate-400">
-            <span className="font-medium text-slate-500">Original Headline: </span>
-            {item.original_title}
-          </div>
-        )}
-      </div>
-
-      <div className="mt-4 flex items-center justify-between border-t border-slate-800/80 pt-3 text-xs">
-        <div className="flex items-center gap-2 text-slate-400">
-          <Globe2 className="h-3.5 w-3.5 text-slate-500" />
-          <span className="truncate max-w-[180px]" title={item.source}>
-            {item.source}
-          </span>
-          {item.original_title && (
-            <button
-              type="button"
-              onClick={() => setShowOriginal((prev) => !prev)}
-              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-slate-400 transition hover:bg-slate-800 hover:text-slate-200"
-            >
-              <Languages className="h-3 w-3" />
-              {showOriginal ? "隱藏原文" : "原文標題"}
-            </button>
-          )}
-        </div>
-
-        <a
-          href={item.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1 font-medium text-amber-400 transition hover:text-amber-300"
+        <span
+          className="max-w-[130px] shrink-0 truncate text-right text-[11px] text-slate-400"
+          title={item.source}
         >
-          閱讀原文
-          <ExternalLink className="h-3.5 w-3.5" />
-        </a>
+          {item.source}
+        </span>
       </div>
+
+      {/* 精簡摘要 */}
+      <p className="text-xs leading-relaxed text-slate-300/95">{item.summary}</p>
     </article>
   );
 }
