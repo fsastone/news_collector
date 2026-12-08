@@ -196,7 +196,8 @@ def main():
                 print("🔕 Telegram 通知目前已關閉 (ENABLE_TELEGRAM_NOTIFICATIONS=false)，略過發送。")
             
         else:
-            print("⚠️ [警示] AI 未回傳任何有效資料。")
+            print("❌ [錯誤] AI 未回傳任何有效資料，本次未更新當日日報。")
+            sys.exit(2)
 
     end_time = time.time()
     print(f"\n🏁 程序執行完畢。總耗時: {end_time - start_time:.2f} 秒")

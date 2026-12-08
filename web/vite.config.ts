@@ -85,10 +85,12 @@ function localNewsPipelinePlugin(): Plugin {
           body += chunk.toString()
         })
         req.on('end', () => {
-          let mode: 'full' | 'fetch_only' = 'full'
+          let mode: 'full' | 'fetch_only' | 'ai_only' = 'full'
           try {
             const parsed = body ? JSON.parse(body) : {}
-            if (parsed.mode === 'fetch_only') mode = 'fetch_only'
+            if (parsed.mode === 'fetch_only' || parsed.mode === 'ai_only') {
+              mode = parsed.mode
+            }
           } catch {
             // default to full
           }
@@ -128,13 +130,18 @@ function localNewsPipelinePlugin(): Plugin {
           child.on('close', (code) => {
             running = false
             const snap = readLocalSnapshot()
+            const errorLines = output
+              .split(/\r?\n/)
+              .filter((line) => line.includes('❌') || line.includes('Error') || line.includes('Exception'))
+              .slice(-3)
             res.setHeader('Content-Type', 'application/json; charset=utf-8')
             res.end(
               JSON.stringify({
                 ok: code === 0,
                 mode,
                 exitCode: code,
-                logs: output.slice(-4000),
+                error: code === 0 ? '' : (errorLines.join(' | ') || `程序結束碼 ${code}`),
+                logs: output.slice(-5000),
                 ...snap,
               })
             )

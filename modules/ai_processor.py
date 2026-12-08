@@ -140,8 +140,17 @@ def generate_news_report_data(raw_news, system_instruction=None, model_name=None
             ),
         )
         
-        # 解析回傳的 JSON
-        filtered_results = json.loads(response.text)
+        # 解析回傳的 JSON（防呆去除可能出現的 Markdown code fence）
+        raw_text = (response.text or "").strip()
+        if raw_text.startswith("```"):
+            raw_text = raw_text.split("\n", 1)[-1]
+            if raw_text.endswith("```"):
+                raw_text = raw_text[:-3].strip()
+        if not raw_text:
+            print("❌ AI 處理發生錯誤: Gemini 回傳空白內容 (response.text is empty)")
+            return []
+
+        filtered_results = json.loads(raw_text)
         
         print(f"✅ AI 處理完成，共篩選出 {len(filtered_results)} 則重點新聞。")
         
@@ -166,8 +175,7 @@ def generate_news_report_data(raw_news, system_instruction=None, model_name=None
         return final_list
 
     except Exception as e:
-        print(f"❌ AI 處理發生錯誤: {e}")
-        # 如果是 429 Resource Exhausted，可以在這裡做錯誤處理
+        print(f"❌ AI 處理發生錯誤: {type(e).__name__}: {e}")
         return []
 
 def format_markdown_report(processed_news):

@@ -39,15 +39,26 @@ export function DashboardPage({
   rssDiagnostics = null,
   onLocalPipelineFinished,
 }: DashboardPageProps) {
-  const [runningMode, setRunningMode] = useState<"full" | "fetch_only" | null>(
-    null
-  );
+  const [runningMode, setRunningMode] = useState<
+    "full" | "fetch_only" | "ai_only" | null
+  >(null);
+  const [confirmSplit, setConfirmSplit] = useState(false);
   const [runMessage, setRunMessage] = useState<{
     type: "ok" | "error";
     text: string;
+    logs?: string;
   } | null>(null);
+  const [showLogs, setShowLogs] = useState(false);
   const [diagFilter, setDiagFilter] = useState<"all" | "error" | "empty">("all");
   const [diagExpanded, setDiagExpanded] = useState(true);
+
+  const recentRssMinutes = useMemo(() => {
+    if (!rssDiagnostics?.generated_at) return null;
+    const ts = Date.parse(rssDiagnostics.generated_at);
+    if (!Number.isFinite(ts)) return null;
+    const diffMin = Math.floor((Date.now() - ts) / 60_000);
+    return diffMin >= 0 && diffMin < 60 ? diffMin : null;
+  }, [rssDiagnostics]);
 
   // 嚴格依 date 去重並由新到舊排序，保證下拉選單絕不出現重複日期
   const uniqueBriefings = useMemo(() => {
@@ -92,9 +103,11 @@ export function DashboardPage({
         )
       : null;
 
-  async function handleRunLocalPipeline(mode: "full" | "fetch_only") {
+  async function handleRunLocalPipeline(mode: "full" | "fetch_only" | "ai_only") {
+    setConfirmSplit(false);
     setRunningMode(mode);
     setRunMessage(null);
+    setShowLogs(false);
     try {
       const res = await fetch("/api/local-dev/run-pipeline", {
         method: "POST",
@@ -110,19 +123,26 @@ export function DashboardPage({
       }
       if (!data.ok) {
         const hint =
-          typeof data.logs === "string" && data.logs.includes("GEMINI_API_KEY")
+          typeof data.logs === "string" && data.logs.includes("未讀取到 GEMINI_API_KEY")
             ? "未偵測到 GEMINI_API_KEY：請在專案根目錄建立 .env 檔並填入 GEMINI_API_KEY=你的金鑰（或改按「僅測 RSS 來源」）。"
-            : data.error || `執行結束 (exit code ${data.exitCode})，請檢查終端機日誌。`;
-        setRunMessage({ type: "error", text: hint });
+            : data.error || `執行失敗 (exit code ${data.exitCode})，請點右側檢視詳細日誌。`;
+        setRunMessage({
+          type: "error",
+          text: hint,
+          logs: typeof data.logs === "string" ? data.logs : undefined,
+        });
       } else {
         setRunMessage({
           type: "ok",
           text:
             mode === "full"
               ? "RSS 抓取與 AI 精選測試完成！當日資料已原地覆寫更新（不重複產生日期）。"
-              : "RSS 來源健康檢查完成！請見下方各來源連線狀態表。",
+              : mode === "ai_only"
+                ? "已直接沿用最近一次抓取的 RSS 資料完成 AI 精選！當日日報已更新。"
+                : "RSS 來源健康檢查完成！請見下方各來源連線狀態表。",
+          logs: typeof data.logs === "string" ? data.logs : undefined,
         });
-        setDiagExpanded(true);
+        if (mode !== "ai_only") setDiagExpanded(true);
       }
     } catch (err) {
       setRunMessage({
@@ -134,6 +154,14 @@ export function DashboardPage({
       });
     } finally {
       setRunningMode(null);
+    }
+  }
+
+  function handleClickAiRefreshButton() {
+    if (recentRssMinutes !== null) {
+      setConfirmSplit(true);
+    } else {
+      void handleRunLocalPipeline("full");
     }
   }
 
@@ -187,21 +215,55 @@ export function DashboardPage({
                   )}
                   {runningMode === "fetch_only" ? "檢測 RSS 中..." : "僅測 RSS 來源"}
                 </button>
-                <button
-                  type="button"
-                  disabled={runningMode !== null}
-                  onClick={() => void handleRunLocalPipeline("full")}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/50 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-300 transition hover:bg-amber-500/25 disabled:opacity-50"
-                >
-                  {runningMode === "full" ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Sparkles className="h-3.5 w-3.5" />
-                  )}
-                  {runningMode === "full"
-                    ? "抓取並 AI 精選中..."
-                    : "手動刷新 RSS + AI 精選"}
-                </button>
+                {confirmSplit && runningMode === null ? (
+                  <div
+                    title={`距上次抓取 RSS 僅 ${recentRssMinutes} 分鐘，請選擇執行方式`}
+                    className="inline-flex items-center overflow-hidden rounded-lg border border-amber-500/60 bg-slate-900 text-xs"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => void handleRunLocalPipeline("full")}
+                      className="px-2.5 py-1.5 font-semibold text-amber-300 transition hover:bg-amber-500/20"
+                    >
+                      完整更新
+                    </button>
+                    <span className="h-4 w-px bg-amber-500/35" />
+                    <button
+                      type="button"
+                      onClick={() => void handleRunLocalPipeline("ai_only")}
+                      className="bg-amber-500/15 px-2.5 py-1.5 font-semibold text-amber-200 transition hover:bg-amber-500/30"
+                    >
+                      僅 AI 精選
+                    </button>
+                    <span className="h-4 w-px bg-amber-500/35" />
+                    <button
+                      type="button"
+                      onClick={() => setConfirmSplit(false)}
+                      title="取消"
+                      className="px-1.5 py-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+                    >
+                      ×
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={runningMode !== null}
+                    onClick={handleClickAiRefreshButton}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/50 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-300 transition hover:bg-amber-500/25 disabled:opacity-50"
+                  >
+                    {runningMode === "full" || runningMode === "ai_only" ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="h-3.5 w-3.5" />
+                    )}
+                    {runningMode === "full"
+                      ? "抓取並 AI 精選中..."
+                      : runningMode === "ai_only"
+                        ? "AI 精選分析中..."
+                        : "手動刷新 RSS + AI 精選"}
+                  </button>
+                )}
               </>
             )}
 
@@ -225,23 +287,41 @@ export function DashboardPage({
           </div>
         </div>
 
-        {/* 本地測試執行結果訊息 */}
+        {/* 本地測試執行結果訊息（含詳細錯誤日誌展開） */}
         {runMessage && (
           <div
-            className={`flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${
+            className={`space-y-2 rounded-xl border px-3.5 py-2.5 text-xs ${
               runMessage.type === "ok"
                 ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
                 : "border-rose-500/40 bg-rose-500/10 text-rose-200"
             }`}
           >
-            <span>{runMessage.text}</span>
-            <button
-              type="button"
-              onClick={() => setRunMessage(null)}
-              className="text-[11px] opacity-75 hover:opacity-100"
-            >
-              關閉
-            </button>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="break-all">{runMessage.text}</span>
+              <div className="flex items-center gap-3">
+                {runMessage.logs && (
+                  <button
+                    type="button"
+                    onClick={() => setShowLogs((v) => !v)}
+                    className="text-[11px] underline opacity-85 hover:opacity-100"
+                  >
+                    {showLogs ? "隱藏詳細日誌" : "檢視詳細日誌"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setRunMessage(null)}
+                  className="text-[11px] opacity-75 hover:opacity-100"
+                >
+                  關閉
+                </button>
+              </div>
+            </div>
+            {showLogs && runMessage.logs && (
+              <pre className="max-h-56 overflow-auto rounded-lg bg-slate-950/90 p-2.5 font-mono text-[11px] leading-relaxed text-slate-300">
+                {runMessage.logs}
+              </pre>
+            )}
           </div>
         )}
 
