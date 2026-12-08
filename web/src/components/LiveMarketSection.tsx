@@ -75,15 +75,17 @@ function getFreshnessPillClass(freshness: MarketFreshness): string {
 }
 
 function getHeatmapTileColor(pct: number): { bg: string; text: string } {
-  // 9 階台股紅漲綠跌熱力色階（4 綠 + 1 平盤 + 4 紅）
-  if (pct >= 5) return { bg: "bg-rose-500 hover:bg-rose-400", text: "text-white" };
-  if (pct >= 2.5) return { bg: "bg-rose-600 hover:bg-rose-500", text: "text-white" };
-  if (pct >= 1) return { bg: "bg-rose-700/90 hover:bg-rose-600", text: "text-rose-50" };
-  if (pct > 0.1) return { bg: "bg-rose-950/90 hover:bg-rose-900", text: "text-rose-200" };
-  if (pct <= -5) return { bg: "bg-emerald-500 hover:bg-emerald-400", text: "text-white" };
-  if (pct <= -2.5) return { bg: "bg-emerald-600 hover:bg-emerald-500", text: "text-white" };
-  if (pct <= -1) return { bg: "bg-emerald-700/90 hover:bg-emerald-600", text: "text-emerald-50" };
-  if (pct < -0.1) return { bg: "bg-emerald-950/90 hover:bg-emerald-900", text: "text-emerald-200" };
+  // 11 階台股紅漲綠跌熱力色階（5 綠 + 1 平盤 + 5 紅：-9/-7/-5/-2.5/-0.5 / 平 / +0.5/+2.5/+5/+7/+9）
+  if (pct >= 9) return { bg: "bg-[#ff2e4c] hover:bg-[#ff4761]", text: "text-white" };
+  if (pct >= 7) return { bg: "bg-[#e11d48] hover:bg-[#f43f5e]", text: "text-white" };
+  if (pct >= 5) return { bg: "bg-[#be123c] hover:bg-[#e11d48]", text: "text-white" };
+  if (pct >= 2.5) return { bg: "bg-[#9f1239] hover:bg-[#be123c]", text: "text-rose-50" };
+  if (pct >= 0.5) return { bg: "bg-[#5c162b] hover:bg-[#881337]", text: "text-rose-100" };
+  if (pct <= -9) return { bg: "bg-[#00c853] hover:bg-[#00e676]", text: "text-slate-950" };
+  if (pct <= -7) return { bg: "bg-[#059669] hover:bg-[#10b981]", text: "text-white" };
+  if (pct <= -5) return { bg: "bg-[#047857] hover:bg-[#059669]", text: "text-white" };
+  if (pct <= -2.5) return { bg: "bg-[#065f46] hover:bg-[#047857]", text: "text-emerald-50" };
+  if (pct <= -0.5) return { bg: "bg-[#0b3d30] hover:bg-[#064e3b]", text: "text-emerald-100" };
   return { bg: "bg-slate-800 hover:bg-slate-700", text: "text-slate-200" };
 }
 
@@ -645,17 +647,19 @@ export function LiveMarketSection({
                 依動態市值比例繪製 · 懸停看詳情 · 點擊開啟個股看盤
               </span>
               <div className="flex items-center gap-1 text-[10px]">
-                <span className="text-emerald-400">-5%</span>
-                <span className="h-2.5 w-2.5 rounded-xs bg-emerald-500" />
-                <span className="h-2.5 w-2.5 rounded-xs bg-emerald-600" />
-                <span className="h-2.5 w-2.5 rounded-xs bg-emerald-700/90" />
-                <span className="h-2.5 w-2.5 rounded-xs bg-emerald-950" />
-                <span className="h-2.5 w-2.5 rounded-xs bg-slate-800" />
-                <span className="h-2.5 w-2.5 rounded-xs bg-rose-950" />
-                <span className="h-2.5 w-2.5 rounded-xs bg-rose-700/90" />
-                <span className="h-2.5 w-2.5 rounded-xs bg-rose-600" />
-                <span className="h-2.5 w-2.5 rounded-xs bg-rose-500" />
-                <span className="text-rose-400">+5%</span>
+                <span className="text-emerald-400">-9%</span>
+                <span className="h-2.5 w-2.5 rounded-xs bg-[#00c853]" title="-9% 以下" />
+                <span className="h-2.5 w-2.5 rounded-xs bg-[#059669]" title="-7%" />
+                <span className="h-2.5 w-2.5 rounded-xs bg-[#047857]" title="-5%" />
+                <span className="h-2.5 w-2.5 rounded-xs bg-[#065f46]" title="-2.5%" />
+                <span className="h-2.5 w-2.5 rounded-xs bg-[#0b3d30]" title="-0.5%" />
+                <span className="h-2.5 w-2.5 rounded-xs bg-slate-800" title="平盤" />
+                <span className="h-2.5 w-2.5 rounded-xs bg-[#5c162b]" title="+0.5%" />
+                <span className="h-2.5 w-2.5 rounded-xs bg-[#9f1239]" title="+2.5%" />
+                <span className="h-2.5 w-2.5 rounded-xs bg-[#be123c]" title="+5%" />
+                <span className="h-2.5 w-2.5 rounded-xs bg-[#e11d48]" title="+7%" />
+                <span className="h-2.5 w-2.5 rounded-xs bg-[#ff2e4c]" title="+9% 以上" />
+                <span className="text-rose-400">+9%</span>
               </div>
             </div>
           </div>

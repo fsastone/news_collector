@@ -335,11 +335,25 @@ function StockWatchCard({
   mode,
   showChips,
   onRemove,
+  canDrag,
+  isDragging,
+  isDragOver,
+  onDragStart,
+  onDragOver,
+  onDrop,
+  onDragEnd,
 }: {
   data: StockWatchData;
   mode: ChartMode;
   showChips: boolean;
   onRemove: (symbol: string) => void;
+  canDrag: boolean;
+  isDragging: boolean;
+  isDragOver: boolean;
+  onDragStart: () => void;
+  onDragOver: (e: React.DragEvent) => void;
+  onDrop: () => void;
+  onDragEnd: () => void;
 }) {
   const isUp = data.changePercent > 0.005;
   const isDown = data.changePercent < -0.005;
@@ -357,7 +371,22 @@ function StockWatchCard({
       : null;
 
   return (
-    <article className="flex flex-col rounded-2xl border border-slate-800/90 bg-slate-900/70 p-3.5 transition hover:border-slate-700">
+    <article
+      draggable={canDrag}
+      onDragStart={canDrag ? onDragStart : undefined}
+      onDragOver={canDrag ? onDragOver : undefined}
+      onDrop={canDrag ? onDrop : undefined}
+      onDragEnd={canDrag ? onDragEnd : undefined}
+      className={`flex flex-col rounded-2xl border bg-slate-900/70 p-3.5 transition ${
+        canDrag ? "cursor-grab active:cursor-grabbing" : ""
+      } ${
+        isDragOver
+          ? "border-amber-400 ring-2 ring-amber-400/35"
+          : isDragging
+            ? "border-slate-600 opacity-45"
+            : "border-slate-800/90 hover:border-slate-700"
+      }`}
+    >
       {/* Header */}
       <div className="flex items-start justify-between gap-2 border-b border-slate-800/80 pb-2.5">
         <div className="min-w-0">
@@ -577,6 +606,39 @@ export function StockWatchlistPage({
   useEffect(() => {
     saveWatchlistUiPrefs({ chartMode, timeframe, gridCols, showChips });
   }, [chartMode, timeframe, gridCols, showChips]);
+
+  // 僅桌面精細指標裝置允許拖曳排序（手機/觸控裝置禁用防誤觸）
+  const [canDrag, setCanDrag] = useState(false);
+  const [draggedSymbol, setDraggedSymbol] = useState<string | null>(null);
+  const [dragOverSymbol, setDragOverSymbol] = useState<string | null>(null);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(pointer: fine) and (min-width: 768px)");
+    const update = () => setCanDrag(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+
+  function handleDropStock(targetSymbol: string) {
+    if (!draggedSymbol || draggedSymbol === targetSymbol) {
+      setDraggedSymbol(null);
+      setDragOverSymbol(null);
+      return;
+    }
+    setWatchlist((prev) => {
+      const fromIdx = prev.findIndex((x) => x.symbol === draggedSymbol);
+      const toIdx = prev.findIndex((x) => x.symbol === targetSymbol);
+      if (fromIdx < 0 || toIdx < 0) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      saveWatchlist(next);
+      return next;
+    });
+    setDraggedSymbol(null);
+    setDragOverSymbol(null);
+  }
 
   const [inputSymbol, setInputSymbol] = useState("");
   const [inputName, setInputName] = useState("");
@@ -919,6 +981,23 @@ export function StockWatchlistPage({
                 mode={chartMode}
                 showChips={showChips}
                 onRemove={handleRemoveStock}
+                canDrag={canDrag}
+                isDragging={draggedSymbol === entry.symbol}
+                isDragOver={
+                  dragOverSymbol === entry.symbol && draggedSymbol !== entry.symbol
+                }
+                onDragStart={() => setDraggedSymbol(entry.symbol)}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  if (dragOverSymbol !== entry.symbol) {
+                    setDragOverSymbol(entry.symbol);
+                  }
+                }}
+                onDrop={() => handleDropStock(entry.symbol)}
+                onDragEnd={() => {
+                  setDraggedSymbol(null);
+                  setDragOverSymbol(null);
+                }}
               />
             );
           })}
