@@ -61,3 +61,50 @@ def test_fetch_cnyes_api_source_filters_24h_and_strips_html():
     assert items[0]["url"] == "https://news.cnyes.com/news/id/5800001"
     assert items[0]["content"] == "國際原油價格持穩，煉油利差改善。"
     assert items[0]["source_name"] == "鉅亨網: 頭條"
+
+
+def test_fetch_all_news_return_diagnostics_tracks_ok_and_error():
+    now_ts = int(datetime.now(timezone.utc).timestamp())
+    ok_resp = MagicMock()
+    ok_resp.raise_for_status.return_value = None
+    ok_resp.json.return_value = {
+        "items": {
+            "data": [
+                {
+                    "newsId": 999,
+                    "title": "測試頭條",
+                    "summary": "摘要",
+                    "publishAt": now_ts,
+                }
+            ]
+        }
+    }
+
+    def fake_get(url, **kwargs):
+        if "broken.example" in url:
+            raise RuntimeError("Connection timeout")
+        return ok_resp
+
+    sources = [
+        NewsSource(
+            name="鉅亨網: 測試",
+            region="全球經濟",
+            url="https://api.cnyes.com/media/api/v1/newslist/category/headline",
+            source_type="cnyes_api",
+        ),
+        NewsSource(
+            name="損壞來源",
+            region="全球經濟",
+            url="https://broken.example/rss",
+        ),
+    ]
+
+    with patch("modules.rss_fetcher.requests.get", side_effect=fake_get):
+        items, diagnostics = fetch_all_news(sources, return_diagnostics=True)
+
+    assert len(items) == 1
+    assert len(diagnostics) == 2
+    assert diagnostics[0]["status"] == "ok"
+    assert diagnostics[0]["kept_count"] == 1
+    assert diagnostics[1]["status"] == "error"
+    assert "Connection timeout" in diagnostics[1]["error"]

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   Activity,
   BarChart3,
@@ -126,6 +127,56 @@ const SECTOR_GRID_SPAN: Record<string, string> = {
   鋼鐵: "lg:col-span-4",
   玻璃陶瓷: "lg:col-span-4",
 };
+
+/**
+ * 對數轉換權重：避免台積電等超大型權值股吃掉全部面積，同時保留市值大小層次。
+ */
+function logTileWeight(weight: number): number {
+  return Math.max(1.1, Math.pow(Math.log10(Math.max(2, weight * 10)), 1.6));
+}
+
+/**
+ * 將單一產業內的個股切分為均衡列（每列至少 2 檔，絕不出現單一個股獨佔一整列）。
+ * 權值較高的個股排在較少檔數的前列（面積較大），中小型股排在較多檔數的後列。
+ */
+function packSectorRows(stocks: TwStockTile[], isMegaSector: boolean): TwStockTile[][] {
+  const sorted = [...stocks].sort((a, b) => b.weight - a.weight);
+  const n = sorted.length;
+  if (n <= 3) return [sorted];
+  if (n === 4) return [sorted.slice(0, 2), sorted.slice(2, 4)];
+  if (n === 5) return [sorted.slice(0, 2), sorted.slice(2, 5)];
+  if (n === 6) return [sorted.slice(0, 3), sorted.slice(3, 6)];
+  if (n === 7) return [sorted.slice(0, 2), sorted.slice(2, 4), sorted.slice(4, 7)];
+  if (n === 8) return [sorted.slice(0, 2), sorted.slice(2, 5), sorted.slice(5, 8)];
+
+  // 大型產業（如半導體 16 檔）：前列 2→3→3→4→4，確保權值大股面積較大且完全無孤兒列
+  const pattern = isMegaSector ? [2, 3, 3, 4, 4] : [2, 3, 3, 3, 3];
+  const rows: TwStockTile[][] = [];
+  let cursor = 0;
+  for (const size of pattern) {
+    if (cursor >= n) break;
+    const remaining = n - cursor;
+    // 若剩下的剛好只多 1 檔，併入本列避免產生 1 檔孤兒列
+    if (remaining - size === 1) {
+      rows.push(sorted.slice(cursor, n));
+      cursor = n;
+      break;
+    }
+    rows.push(sorted.slice(cursor, cursor + size));
+    cursor += size;
+  }
+  while (cursor < n) {
+    const remaining = n - cursor;
+    const take = remaining === 4 ? 2 : Math.min(3, remaining);
+    if (remaining - take === 1) {
+      rows.push(sorted.slice(cursor, n));
+      break;
+    }
+    rows.push(sorted.slice(cursor, cursor + take));
+    cursor += take;
+  }
+  return rows;
+}
 
 /**
  * 依總開盤時間（sessionStart ~ sessionEnd）作為 X 軸 0% ~ 100% 範圍，
@@ -459,6 +510,7 @@ export function LiveMarketSection({
   const isLiveConnected = indicatorsLive || heatmapLive;
 
   return (
+    <>
     <section className="space-y-4 rounded-2xl border border-slate-800/90 bg-slate-900/45 p-4 sm:p-5">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 pb-3">
@@ -613,59 +665,59 @@ export function LiveMarketSection({
                     </span>
                   </div>
 
-                  <div className="flex flex-1 flex-wrap gap-1.5">
-                    {group.stocks.map((stock) => {
-                      const style = getHeatmapTileStyle(stock.changePercent);
-                      const isMega = stock.code === "2330";
-                      const basisPct = isMega
-                        ? 44
-                        : Math.max(
-                            isLargest ? 22 : 29,
-                            Math.min(
-                              47,
-                              Math.round((stock.weight / group.totalWeight) * 105)
-                            )
-                          );
-
+                  <div className="flex flex-1 flex-col gap-1.5">
+                    {packSectorRows(group.stocks, isLargest).map((row, rowIdx) => {
+                      const isTopWeightRow = isLargest && rowIdx === 0;
+                      const rowHeightClass = isTopWeightRow
+                        ? "min-h-[84px]"
+                        : isLargest && rowIdx <= 2
+                          ? "min-h-[64px]"
+                          : "min-h-[54px]";
                       return (
-                        <button
-                          key={stock.code}
-                          type="button"
-                          onMouseEnter={(e) => handleTileMouseEnter(stock, e)}
-                          onMouseLeave={handleTileMouseLeave}
-                          onClick={() =>
-                            onSelectStockForWatchlist?.(stock.code, stock.name)
-                          }
-                          style={{
-                            flexGrow: stock.weight,
-                            flexBasis: `${basisPct}%`,
-                          }}
-                          className={`flex flex-col items-center justify-center rounded-lg border px-2 py-2 text-center transition ${
-                            isMega
-                              ? "min-h-[112px]"
-                              : isLargest
-                                ? "min-h-[68px]"
-                                : "min-h-[58px]"
-                          } ${style.bg} ${style.border} ${style.text}`}
+                        <div
+                          key={`${group.sector}-row-${rowIdx}`}
+                          className="flex flex-1 gap-1.5"
                         >
-                          <span
-                            className={`font-bold leading-tight ${
-                              isMega ? "text-base" : "text-xs"
-                            }`}
-                          >
-                            {stock.name}
-                          </span>
-                          <span
-                            className={`mt-0.5 font-mono font-semibold leading-tight tabular-nums ${
-                              isMega ? "text-sm" : "text-[11px]"
-                            }`}
-                          >
-                            {formatSignedPercent(stock.changePercent)}
-                          </span>
-                          <span className="text-[10px] opacity-75">
-                            {stock.code}
-                          </span>
-                        </button>
+                          {row.map((stock) => {
+                            const style = getHeatmapTileStyle(stock.changePercent);
+                            const lWeight = logTileWeight(stock.weight);
+                            const isMega = stock.code === "2330";
+                            return (
+                              <button
+                                key={stock.code}
+                                type="button"
+                                onMouseEnter={(e) => handleTileMouseEnter(stock, e)}
+                                onMouseLeave={handleTileMouseLeave}
+                                onClick={() =>
+                                  onSelectStockForWatchlist?.(stock.code, stock.name)
+                                }
+                                style={{
+                                  flexGrow: lWeight,
+                                  flexBasis: 0,
+                                }}
+                                className={`flex min-w-0 flex-col items-center justify-center overflow-hidden rounded-lg border px-1.5 py-1.5 text-center transition ${rowHeightClass} ${style.bg} ${style.border} ${style.text}`}
+                              >
+                                <span
+                                  className={`w-full truncate font-bold leading-tight ${
+                                    isMega ? "text-sm sm:text-base" : "text-[11px] sm:text-xs"
+                                  }`}
+                                >
+                                  {stock.name}
+                                </span>
+                                <span
+                                  className={`mt-0.5 w-full truncate font-mono font-semibold leading-tight tabular-nums ${
+                                    isMega ? "text-xs sm:text-sm" : "text-[10px] sm:text-[11px]"
+                                  }`}
+                                >
+                                  {formatSignedPercent(stock.changePercent)}
+                                </span>
+                                <span className="hidden w-full truncate text-[10px] opacity-75 sm:block">
+                                  {stock.code}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
                       );
                     })}
                   </div>
@@ -675,13 +727,15 @@ export function LiveMarketSection({
           </div>
         )}
       </div>
+    </section>
 
-      {/* 個股懸浮詳細視窗 */}
-      {hoveredTile && (
-        <div
-          style={{ left: hoverPos.x, top: hoverPos.y }}
-          className="pointer-events-none fixed z-50 w-[320px] rounded-2xl border border-slate-700/90 bg-slate-950/95 p-3.5 shadow-2xl shadow-black/70 backdrop-blur"
-        >
+      {/* 個股懸浮詳細視窗（使用 Portal 脫離 section 排版流，徹底杜絕底部高度跳動） */}
+      {hoveredTile &&
+        createPortal(
+          <div
+            style={{ left: hoverPos.x, top: hoverPos.y }}
+            className="pointer-events-none fixed z-50 w-[320px] rounded-2xl border border-slate-700/90 bg-slate-950/95 p-3.5 shadow-2xl shadow-black/70 backdrop-blur"
+          >
           <div className="flex items-start justify-between gap-2 border-b border-slate-800 pb-2">
             <div>
               <div className="flex items-center gap-1.5">
@@ -812,15 +866,17 @@ export function LiveMarketSection({
               </div>
             </div>
           )}
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
 
       {/* 主要指標設定 Modal */}
-      {showSettings && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
-          onClick={() => setShowSettings(false)}
-        >
+      {showSettings &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
+            onClick={() => setShowSettings(false)}
+          >
           <div
             className="w-full max-w-2xl rounded-2xl border border-slate-700 bg-slate-950 p-5 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
@@ -918,8 +974,9 @@ export function LiveMarketSection({
               </button>
             </div>
           </div>
-        </div>
-      )}
-    </section>
+          </div>,
+          document.body
+        )}
+    </>
   );
 }

@@ -28,10 +28,29 @@ import type {
   ActiveConfig,
   DailyBriefing,
   PromptProfile,
+  RssDiagnosticsReport,
   RssSourceItem,
 } from "./types";
 
 type ActiveTab = "dashboard" | "watchlist" | "explorer" | "studio";
+
+const IS_LOCAL_DEV_TEST_MODE = !isFirebaseConfigured && import.meta.env.DEV;
+
+function mergeBriefingsByDate(
+  primary: DailyBriefing[],
+  fallback: DailyBriefing[]
+): DailyBriefing[] {
+  const byDate = new Map<string, DailyBriefing>();
+  for (const b of fallback) {
+    if (b?.date) byDate.set(b.date, b);
+  }
+  for (const b of primary) {
+    if (b?.date) byDate.set(b.date, b);
+  }
+  return Array.from(byDate.values()).sort((a, b) =>
+    b.date.localeCompare(a.date)
+  );
+}
 
 export function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -44,6 +63,8 @@ export function App() {
 
   const [loadingData, setLoadingData] = useState(true);
   const [briefings, setBriefings] = useState<DailyBriefing[]>([]);
+  const [rssDiagnostics, setRssDiagnostics] =
+    useState<RssDiagnosticsReport | null>(null);
   const [selectedDate, setSelectedDate] = useState<string>("");
   const [activeConfig, setActiveConfig] = useState<ActiveConfig | null>(null);
   const [profiles, setProfiles] = useState<PromptProfile[]>([]);
@@ -71,16 +92,40 @@ export function App() {
         fetchProfiles(),
         fetchSources(),
       ]);
-      setBriefings(bList);
+
+      let mergedBriefings = mergeBriefingsByDate(bList, []);
+
+      // 本地測試階段自動讀取 ../data/daily_briefings 與 rss_diagnostics（上線 Firebase 後自動關閉）
+      if (IS_LOCAL_DEV_TEST_MODE) {
+        try {
+          const localRes = await fetch("/api/local-dev/briefings");
+          if (localRes.ok) {
+            const localJson = (await localRes.json()) as {
+              briefings?: DailyBriefing[];
+              diagnostics?: RssDiagnosticsReport | null;
+            };
+            if (Array.isArray(localJson.briefings) && localJson.briefings.length > 0) {
+              mergedBriefings = mergeBriefingsByDate(localJson.briefings, bList);
+            }
+            if (localJson.diagnostics) {
+              setRssDiagnostics(localJson.diagnostics);
+            }
+          }
+        } catch {
+          // ignore if bridge unavailable
+        }
+      }
+
+      setBriefings(mergedBriefings);
       setActiveConfig(cfg);
       setProfiles(profs);
       setSources(srcs);
 
       const urlDate = new URLSearchParams(window.location.search).get("date");
-      if (urlDate && bList.some((b) => b.date === urlDate)) {
+      if (urlDate && mergedBriefings.some((b) => b.date === urlDate)) {
         setSelectedDate(urlDate);
-      } else if (bList.length > 0 && !selectedDate) {
-        setSelectedDate(bList[0].date);
+      } else if (mergedBriefings.length > 0 && !selectedDate) {
+        setSelectedDate(mergedBriefings[0].date);
       }
     } catch (err) {
       setAuthError(
@@ -252,6 +297,19 @@ export function App() {
                 onSelectStockForWatchlist={(code, name) => {
                   setPendingWatchStock({ code, name });
                   setActiveTab("watchlist");
+                }}
+                isLocalDevTestMode={IS_LOCAL_DEV_TEST_MODE}
+                rssDiagnostics={rssDiagnostics}
+                onLocalPipelineFinished={(newBriefings, newDiagnostics) => {
+                  if (newBriefings.length > 0) {
+                    setBriefings((prev) =>
+                      mergeBriefingsByDate(newBriefings, prev)
+                    );
+                    setSelectedDate(newBriefings[0].date);
+                  }
+                  if (newDiagnostics) {
+                    setRssDiagnostics(newDiagnostics);
+                  }
                 }}
               />
             )}

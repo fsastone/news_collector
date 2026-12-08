@@ -97,6 +97,33 @@ export const DEFAULT_REGIONS = [
   "亞洲港口災害預警",
 ];
 
+export interface RssSourceDiagnostic {
+  name: string;
+  region: string;
+  source_type: string;
+  url: string;
+  status: "ok" | "empty" | "error";
+  raw_count: number;
+  fresh_count: number;
+  kept_count: number;
+  max_items: number;
+  duration_ms: number;
+  error: string;
+}
+
+export interface RssDiagnosticsReport {
+  date: string;
+  generated_at: string;
+  summary: {
+    total: number;
+    ok: number;
+    empty: number;
+    error: number;
+    total_kept: number;
+  };
+  sources: RssSourceDiagnostic[];
+}
+
 export const AVAILABLE_MODELS = [
   "gemini-3-flash-preview",
   "gemini-2.5-flash",

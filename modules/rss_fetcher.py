@@ -55,9 +55,10 @@ def _parse_cnyes_api_response(
     return collected, raw_entries_count, fresh_entries_count
 
 
-def fetch_all_news(sources: List[NewsSource]) -> List[Dict]:
+def fetch_all_news(sources: List[NewsSource], return_diagnostics: bool = False):
     """主函數：依據來源清單抓取所有新聞 (支援標準 RSS 與鉅亨網 JSON API)"""
     all_news = []
+    diagnostics = []
     headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
 
     time_limit_utc = datetime.now(timezone.utc) - timedelta(hours=24)
@@ -69,18 +70,34 @@ def fetch_all_news(sources: List[NewsSource]) -> List[Dict]:
         target_url = source.get_url()
         news_count = 0
         raw_entries_count = 0
+        fresh_entries_count = 0
+        src_type = getattr(source, "source_type", "rss")
+        t0 = time.time()
 
         try:
             response = requests.get(target_url, headers=headers, timeout=10)
             response.raise_for_status()
 
-            if getattr(source, "source_type", "rss") == "cnyes_api":
+            if src_type == "cnyes_api":
                 collected, raw_entries_count, fresh_entries_count = _parse_cnyes_api_response(
                     response.json(), source, time_limit_utc, gmt8_tz
                 )
                 all_news.extend(collected)
                 news_count = len(collected)
                 print(f"➡️  [{source.region}] {source.name} (API {raw_entries_count}) | {fresh_entries_count} >>> {news_count}/{source.max_items}")
+                diagnostics.append({
+                    "name": source.name,
+                    "region": source.region,
+                    "source_type": src_type,
+                    "url": target_url,
+                    "status": "ok" if news_count > 0 else "empty",
+                    "raw_count": raw_entries_count,
+                    "fresh_count": fresh_entries_count,
+                    "kept_count": news_count,
+                    "max_items": source.max_items,
+                    "duration_ms": int((time.time() - t0) * 1000),
+                    "error": "",
+                })
                 continue
 
             feed = feedparser.parse(response.text)
@@ -124,14 +141,45 @@ def fetch_all_news(sources: List[NewsSource]) -> List[Dict]:
             # 呈現漏斗：來源總數 -> 24h內新鮮數 -> 最終截斷數
             # 格式：➡️  [地區] RSS (原始數) | 今日數 >>> 保留/上限
             print(f"➡️  [{source.region}] {source.name} (R{raw_entries_count}) | {fresh_entries_count} >>> {news_count}/{source.max_items}")
+            status = "ok" if news_count > 0 else ("empty" if raw_entries_count > 0 else "error")
+            error_msg = "" if status != "error" else "RSS 回傳 0 筆內容（可能網址失效或被阻擋）"
+            diagnostics.append({
+                "name": source.name,
+                "region": source.region,
+                "source_type": src_type,
+                "url": target_url,
+                "status": status,
+                "raw_count": raw_entries_count,
+                "fresh_count": fresh_entries_count,
+                "kept_count": news_count,
+                "max_items": source.max_items,
+                "duration_ms": int((time.time() - t0) * 1000),
+                "error": error_msg,
+            })
 
         except Exception as e:
             # --- 失敗時印出錯誤訊息 ---
-            print(f"❌ [{source.region}] {source.name} 抓取失敗: {str(e)[:50]}")
+            err_str = str(e)
+            print(f"❌ [{source.region}] {source.name} 抓取失敗: {err_str[:50]}")
+            diagnostics.append({
+                "name": source.name,
+                "region": source.region,
+                "source_type": src_type,
+                "url": target_url,
+                "status": "error",
+                "raw_count": 0,
+                "fresh_count": 0,
+                "kept_count": 0,
+                "max_items": source.max_items,
+                "duration_ms": int((time.time() - t0) * 1000),
+                "error": err_str[:160],
+            })
             continue
 
     print("-" * 60)
     print(f"✅ 抓取完成，共蒐集到 {len(all_news)} 則有效新聞。")
+    if return_diagnostics:
+        return all_news, diagnostics
     return all_news
 
 

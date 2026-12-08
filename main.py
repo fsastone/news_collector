@@ -105,10 +105,23 @@ def main():
     if args.mode in ["full", "fetch_only"]:
         print("🚀 進入階段一：RSS 資料蒐集")
         active_sources = storage.load_sources()
-        raw_news = fetch_all_news(active_sources)
+        raw_news, source_diagnostics = fetch_all_news(active_sources, return_diagnostics=True)
         if not raw_news:
             print("❌ 未抓取到任何新聞")
         save_checkpoint(raw_news, RAW_NEWS_FILE)
+        diagnostics_payload = {
+            "date": current_date_str,
+            "generated_at": tw_now.isoformat(),
+            "summary": {
+                "total": len(source_diagnostics),
+                "ok": sum(1 for s in source_diagnostics if s["status"] == "ok"),
+                "empty": sum(1 for s in source_diagnostics if s["status"] == "empty"),
+                "error": sum(1 for s in source_diagnostics if s["status"] == "error"),
+                "total_kept": len(raw_news),
+            },
+            "sources": source_diagnostics,
+        }
+        save_checkpoint(diagnostics_payload, os.path.join(DATA_DIR, "rss_diagnostics.json"))
         storage.save_raw_articles(current_date_str, raw_news)
         storage.cleanup_old_raw_articles(
             retention_days=int(active_config.get("retention_days", 14)),
