@@ -75,13 +75,15 @@ function getFreshnessPillClass(freshness: MarketFreshness): string {
 }
 
 function getHeatmapTileColor(pct: number): { bg: string; text: string } {
-  // FinLab Studio 台股紅漲綠跌熱力色階
-  if (pct >= 3) return { bg: "bg-rose-600 hover:bg-rose-500", text: "text-white" };
-  if (pct >= 1.2) return { bg: "bg-rose-700/90 hover:bg-rose-600", text: "text-rose-50" };
-  if (pct > 0.15) return { bg: "bg-rose-900/85 hover:bg-rose-800", text: "text-rose-100" };
-  if (pct <= -3) return { bg: "bg-emerald-600 hover:bg-emerald-500", text: "text-white" };
-  if (pct <= -1.2) return { bg: "bg-emerald-700/90 hover:bg-emerald-600", text: "text-emerald-50" };
-  if (pct < -0.15) return { bg: "bg-emerald-900/85 hover:bg-emerald-800", text: "text-emerald-100" };
+  // 9 階台股紅漲綠跌熱力色階（4 綠 + 1 平盤 + 4 紅）
+  if (pct >= 5) return { bg: "bg-rose-500 hover:bg-rose-400", text: "text-white" };
+  if (pct >= 2.5) return { bg: "bg-rose-600 hover:bg-rose-500", text: "text-white" };
+  if (pct >= 1) return { bg: "bg-rose-700/90 hover:bg-rose-600", text: "text-rose-50" };
+  if (pct > 0.1) return { bg: "bg-rose-950/90 hover:bg-rose-900", text: "text-rose-200" };
+  if (pct <= -5) return { bg: "bg-emerald-500 hover:bg-emerald-400", text: "text-white" };
+  if (pct <= -2.5) return { bg: "bg-emerald-600 hover:bg-emerald-500", text: "text-white" };
+  if (pct <= -1) return { bg: "bg-emerald-700/90 hover:bg-emerald-600", text: "text-emerald-50" };
+  if (pct < -0.1) return { bg: "bg-emerald-950/90 hover:bg-emerald-900", text: "text-emerald-200" };
   return { bg: "bg-slate-800 hover:bg-slate-700", text: "text-slate-200" };
 }
 
@@ -643,13 +645,17 @@ export function LiveMarketSection({
                 依動態市值比例繪製 · 懸停看詳情 · 點擊開啟個股看盤
               </span>
               <div className="flex items-center gap-1 text-[10px]">
-                <span className="text-emerald-400">-3%</span>
-                <span className="h-2.5 w-3 rounded-xs bg-emerald-600" />
-                <span className="h-2.5 w-3 rounded-xs bg-emerald-900" />
-                <span className="h-2.5 w-3 rounded-xs bg-slate-800" />
-                <span className="h-2.5 w-3 rounded-xs bg-rose-900" />
-                <span className="h-2.5 w-3 rounded-xs bg-rose-600" />
-                <span className="text-rose-400">+3%</span>
+                <span className="text-emerald-400">-5%</span>
+                <span className="h-2.5 w-2.5 rounded-xs bg-emerald-500" />
+                <span className="h-2.5 w-2.5 rounded-xs bg-emerald-600" />
+                <span className="h-2.5 w-2.5 rounded-xs bg-emerald-700/90" />
+                <span className="h-2.5 w-2.5 rounded-xs bg-emerald-950" />
+                <span className="h-2.5 w-2.5 rounded-xs bg-slate-800" />
+                <span className="h-2.5 w-2.5 rounded-xs bg-rose-950" />
+                <span className="h-2.5 w-2.5 rounded-xs bg-rose-700/90" />
+                <span className="h-2.5 w-2.5 rounded-xs bg-rose-600" />
+                <span className="h-2.5 w-2.5 rounded-xs bg-rose-500" />
+                <span className="text-rose-400">+5%</span>
               </div>
             </div>
           </div>

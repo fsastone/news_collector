@@ -187,9 +187,7 @@ export function DashboardPage({
               非即時・每日定時彙整
             </span>
             <h2 className="text-base font-bold text-white sm:text-lg">
-              {currentBriefing
-                ? `${currentBriefing.date} AI 精選新聞日報`
-                : "每日 AI 精選新聞日報"}
+              AI 精選新聞日報
             </h2>
             {currentBriefing && (
               <span className="rounded-md bg-slate-800/80 px-2 py-0.5 text-xs font-medium text-slate-300">
@@ -213,7 +211,7 @@ export function DashboardPage({
                   ) : (
                     <Radio className="h-3.5 w-3.5 text-sky-400" />
                   )}
-                  {runningMode === "fetch_only" ? "檢測 RSS 中..." : "僅測 RSS 來源"}
+                  {runningMode === "fetch_only" ? "更新 RSS 中..." : "更新 RSS 來源"}
                 </button>
                 {confirmSplit && runningMode === null ? (
                   <div
@@ -261,7 +259,7 @@ export function DashboardPage({
                       ? "抓取並 AI 精選中..."
                       : runningMode === "ai_only"
                         ? "AI 精選分析中..."
-                        : "手動刷新 RSS + AI 精選"}
+                        : "手動更新 RSS + AI 精選"}
                   </button>
                 )}
               </>
@@ -332,7 +330,7 @@ export function DashboardPage({
               尚無每日情報資料
             </h3>
             <p className="mt-1 text-sm text-slate-400">
-              請點擊上方「手動刷新 RSS + AI 精選」或執行 <code>python main.py</code>。
+              請點擊上方「手動更新 RSS + AI 精選」或執行 <code>python main.py</code>。
             </p>
           </div>
         ) : sortedItems.length === 0 ? (
@@ -341,7 +339,7 @@ export function DashboardPage({
           </div>
         ) : (
           <>
-            <div className="grid gap-2.5 md:grid-cols-2 xl:grid-cols-3">
+            <div className="divide-y divide-slate-800/80 overflow-hidden rounded-xl border border-slate-800/90 bg-slate-950/40">
               {sortedItems.map((item) => (
                 <BriefingCard
                   key={`${item.original_id}-${item.title_cn}`}
