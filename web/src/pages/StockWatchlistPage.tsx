@@ -204,17 +204,19 @@ function IntradaySvgChart({
 }
 
 function TechnicalKLineSvgChart({ candles }: { candles: CandlePoint[] }) {
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+
   const W = 360;
-  const H = 158;
-  const priceH = 108;
-  const volTop = 114;
+  const H = 162;
+  const priceH = 110;
+  const volTop = 116;
   const volH = 30;
   const padX = 6;
-  const padY = 6;
+  const padY = 8;
 
   if (candles.length === 0) {
     return (
-      <div className="flex h-[158px] items-center justify-center text-xs text-slate-500">
+      <div className="flex h-[162px] items-center justify-center text-xs text-slate-500">
         暫無歷史 K 線資料
       </div>
     );
@@ -250,83 +252,236 @@ function TechnicalKLineSvgChart({ candles }: { candles: CandlePoint[] }) {
     return d;
   };
 
+  function handleMouseMove(e: React.MouseEvent<SVGSVGElement>) {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const relX = ((e.clientX - rect.left) / rect.width) * W;
+    const idx = Math.floor((relX - padX) / slotW);
+    const clamped = Math.max(0, Math.min(candles.length - 1, idx));
+    setHoverIdx(clamped);
+  }
+
   const firstLabel = candles[0]?.dateLabel || "";
   const midLabel = candles[Math.floor(candles.length / 2)]?.dateLabel || "";
   const lastLabel = candles[candles.length - 1]?.dateLabel || "";
 
+  const hovered = hoverIdx !== null ? candles[hoverIdx] : null;
+  const prevOfHovered =
+    hoverIdx !== null && hoverIdx > 0 ? candles[hoverIdx - 1] : null;
+  const hoverPct =
+    hovered && prevOfHovered && prevOfHovered.close > 0
+      ? ((hovered.close - prevOfHovered.close) / prevOfHovered.close) * 100
+      : null;
+
+  const crossX = hoverIdx !== null ? toX(hoverIdx) : 0;
+  const crossY = hovered ? toY(hovered.close) : 0;
+  const priceTagW = 44;
+  const dateTagW = 36;
+  const clampedDateX = Math.max(
+    dateTagW / 2 + 2,
+    Math.min(W - dateTagW / 2 - 2, crossX)
+  );
+
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="h-[158px] w-full">
-      {/* Grid */}
-      <line x1={0} y1={padY} x2={W} y2={padY} stroke="#1e293b" strokeWidth="0.8" />
-      <line x1={0} y1={priceH / 2} x2={W} y2={priceH / 2} stroke="#1e293b" strokeWidth="0.8" />
-      <line x1={0} y1={priceH} x2={W} y2={priceH} stroke="#334155" strokeWidth="0.8" />
+    <div className="relative select-none">
+      {/* 懸浮 OHLC 價位提示條 */}
+      {hovered && (
+        <div className="pointer-events-none absolute top-0.5 right-1 left-1 z-10 flex flex-wrap items-center justify-between gap-1 rounded-md border border-slate-700/90 bg-slate-950/92 px-2 py-0.5 font-mono text-[10px] shadow-lg backdrop-blur-xs">
+          <span className="font-semibold text-amber-300">
+            {hovered.dateLabel}
+          </span>
+          <span className="text-white">
+            收 <b>{fmtPrice(hovered.close)}</b>
+            {hoverPct !== null && (
+              <span
+                className={`ml-1 ${
+                  hoverPct > 0
+                    ? "text-rose-400"
+                    : hoverPct < 0
+                      ? "text-emerald-400"
+                      : "text-slate-400"
+                }`}
+              >
+                ({fmtSigned(hoverPct)}%)
+              </span>
+            )}
+          </span>
+          <span className="text-slate-400">
+            開{fmtPrice(hovered.open)} 高{fmtPrice(hovered.high)} 低
+            {fmtPrice(hovered.low)}
+          </span>
+          <span className="text-slate-400">{fmtLots(hovered.volume)}</span>
+        </div>
+      )}
 
-      {/* Candlesticks & Volume */}
-      {candles.map((c, i) => {
-        const x = toX(i);
-        const isUp = c.close >= c.open;
-        const color = isUp ? "#fb7185" : "#34d399";
-        const yHigh = toY(c.high);
-        const yLow = toY(c.low);
-        const yOpen = toY(c.open);
-        const yClose = toY(c.close);
-        const bodyTop = Math.min(yOpen, yClose);
-        const bodyH = Math.max(1.2, Math.abs(yClose - yOpen));
-        const vH = (c.volume / maxVol) * volH;
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        onMouseMove={handleMouseMove}
+        onMouseLeave={() => setHoverIdx(null)}
+        className="h-[162px] w-full cursor-crosshair"
+      >
+        {/* Grid */}
+        <line x1={0} y1={padY} x2={W} y2={padY} stroke="#1e293b" strokeWidth="0.8" />
+        <line x1={0} y1={priceH / 2} x2={W} y2={priceH / 2} stroke="#1e293b" strokeWidth="0.8" />
+        <line x1={0} y1={priceH} x2={W} y2={priceH} stroke="#334155" strokeWidth="0.8" />
 
-        return (
-          <g key={c.time + "-" + i}>
+        {/* Candlesticks & Volume */}
+        {candles.map((c, i) => {
+          const x = toX(i);
+          const isUp = c.close >= c.open;
+          const color = isUp ? "#fb7185" : "#34d399";
+          const yHigh = toY(c.high);
+          const yLow = toY(c.low);
+          const yOpen = toY(c.open);
+          const yClose = toY(c.close);
+          const bodyTop = Math.min(yOpen, yClose);
+          const bodyH = Math.max(1.2, Math.abs(yClose - yOpen));
+          const vH = (c.volume / maxVol) * volH;
+          const isHoveredBar = hoverIdx === i;
+
+          return (
+            <g key={c.time + "-" + i}>
+              <line
+                x1={x}
+                y1={yHigh}
+                x2={x}
+                y2={yLow}
+                stroke={color}
+                strokeWidth={isHoveredBar ? "1.5" : "1"}
+              />
+              <rect
+                x={x - candleW / 2}
+                y={bodyTop}
+                width={candleW}
+                height={bodyH}
+                fill={color}
+                rx={0.4}
+                opacity={hoverIdx === null || isHoveredBar ? 1 : 0.85}
+              />
+              <rect
+                x={x - candleW / 2}
+                y={volTop + (volH - vH)}
+                width={candleW}
+                height={Math.max(1, vH)}
+                fill={
+                  isUp
+                    ? isHoveredBar
+                      ? "rgba(251, 113, 133, 0.9)"
+                      : "rgba(251, 113, 133, 0.45)"
+                    : isHoveredBar
+                      ? "rgba(52, 211, 153, 0.9)"
+                      : "rgba(52, 211, 153, 0.45)"
+                }
+              />
+            </g>
+          );
+        })}
+
+        {/* Moving Averages: MA5 (amber), MA10 (sky), MA20 (purple) */}
+        <path d={buildMaPath("ma5")} fill="none" stroke="#fbbf24" strokeWidth="1.2" />
+        <path d={buildMaPath("ma10")} fill="none" stroke="#38bdf8" strokeWidth="1.2" />
+        <path d={buildMaPath("ma20")} fill="none" stroke="#c084fc" strokeWidth="1.2" />
+
+        {/* Crosshair 十字對照線 + 日期/價格標籤 */}
+        {hovered && (
+          <g className="pointer-events-none">
             <line
-              x1={x}
-              y1={yHigh}
-              x2={x}
-              y2={yLow}
-              stroke={color}
+              x1={crossX}
+              y1={0}
+              x2={crossX}
+              y2={volTop + volH}
+              stroke="#94a3b8"
+              strokeWidth="0.9"
+              strokeDasharray="3 2.5"
+            />
+            <line
+              x1={0}
+              y1={crossY}
+              x2={W}
+              y2={crossY}
+              stroke="#94a3b8"
+              strokeWidth="0.9"
+              strokeDasharray="3 2.5"
+            />
+            <circle
+              cx={crossX}
+              cy={crossY}
+              r="3"
+              fill="#fbbf24"
+              stroke="#0f172a"
               strokeWidth="1"
             />
+            {/* 右側價格水準標籤 */}
             <rect
-              x={x - candleW / 2}
-              y={bodyTop}
-              width={candleW}
-              height={bodyH}
-              fill={color}
-              rx={0.4}
+              x={W - priceTagW}
+              y={Math.max(2, Math.min(priceH - 14, crossY - 7))}
+              width={priceTagW}
+              height={14}
+              rx={2.5}
+              fill="#f59e0b"
             />
+            <text
+              x={W - priceTagW / 2}
+              y={Math.max(12, Math.min(priceH - 4, crossY + 3))}
+              textAnchor="middle"
+              fill="#020617"
+              fontSize="8.5"
+              fontWeight="bold"
+              fontFamily="monospace"
+            >
+              {fmtPrice(hovered.close)}
+            </text>
+            {/* 底部日期標籤 */}
             <rect
-              x={x - candleW / 2}
-              y={volTop + (volH - vH)}
-              width={candleW}
-              height={Math.max(1, vH)}
-              fill={isUp ? "rgba(251, 113, 133, 0.45)" : "rgba(52, 211, 153, 0.45)"}
+              x={clampedDateX - dateTagW / 2}
+              y={H - 13}
+              width={dateTagW}
+              height={13}
+              rx={2.5}
+              fill="#334155"
             />
+            <text
+              x={clampedDateX}
+              y={H - 3.5}
+              textAnchor="middle"
+              fill="#f8fafc"
+              fontSize="8.5"
+              fontWeight="bold"
+              fontFamily="monospace"
+            >
+              {hovered.dateLabel}
+            </text>
           </g>
-        );
-      })}
+        )}
 
-      {/* Moving Averages: MA5 (amber), MA10 (sky), MA20 (purple) */}
-      <path d={buildMaPath("ma5")} fill="none" stroke="#fbbf24" strokeWidth="1.2" />
-      <path d={buildMaPath("ma10")} fill="none" stroke="#38bdf8" strokeWidth="1.2" />
-      <path d={buildMaPath("ma20")} fill="none" stroke="#c084fc" strokeWidth="1.2" />
+        {/* Price Axis Labels */}
+        {!hovered && (
+          <>
+            <text x={4} y={14} fill="#94a3b8" fontSize="9" fontFamily="monospace">
+              {fmtPrice(maxP)}
+            </text>
+            <text x={4} y={priceH - 3} fill="#94a3b8" fontSize="9" fontFamily="monospace">
+              {fmtPrice(minP)}
+            </text>
+          </>
+        )}
 
-      {/* Price Axis Labels */}
-      <text x={4} y={13} fill="#94a3b8" fontSize="9" fontFamily="monospace">
-        {fmtPrice(maxP)}
-      </text>
-      <text x={4} y={priceH - 3} fill="#94a3b8" fontSize="9" fontFamily="monospace">
-        {fmtPrice(minP)}
-      </text>
-
-      {/* Date Labels */}
-      <text x={6} y={H - 2} fill="#64748b" fontSize="8.5" fontFamily="monospace">
-        {firstLabel}
-      </text>
-      <text x={W / 2 - 14} y={H - 2} fill="#64748b" fontSize="8.5" fontFamily="monospace">
-        {midLabel}
-      </text>
-      <text x={W - 36} y={H - 2} fill="#64748b" fontSize="8.5" fontFamily="monospace">
-        {lastLabel}
-      </text>
-    </svg>
+        {/* Date Labels */}
+        {!hovered && (
+          <>
+            <text x={6} y={H - 2} fill="#64748b" fontSize="8.5" fontFamily="monospace">
+              {firstLabel}
+            </text>
+            <text x={W / 2 - 14} y={H - 2} fill="#64748b" fontSize="8.5" fontFamily="monospace">
+              {midLabel}
+            </text>
+            <text x={W - 36} y={H - 2} fill="#64748b" fontSize="8.5" fontFamily="monospace">
+              {lastLabel}
+            </text>
+          </>
+        )}
+      </svg>
+    </div>
   );
 }
 
@@ -430,8 +585,15 @@ function StockWatchCard({
         </button>
       </div>
 
-      {/* Chart Area */}
-      <div className="mt-2.5 rounded-xl border border-slate-800/70 bg-slate-950/70 p-2">
+      {/* Chart Area（禁止觸發卡片拖曳，保留給十字線查價互動） */}
+      <div
+        draggable
+        onDragStart={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+        className="mt-2.5 cursor-default rounded-xl border border-slate-800/70 bg-slate-950/70 p-2"
+      >
         {mode === "intraday" ? (
           <>
             <div className="mb-1 flex items-center justify-between text-[10px] text-slate-400">
@@ -587,7 +749,6 @@ function StockWatchCard({
 
 const TIMEFRAMES: Array<{ id: TechnicalTimeframe; label: string }> = [
   { id: "3m", label: "日K 3月" },
-  { id: "6m", label: "日K 6月" },
   { id: "1y", label: "週K 1年" },
   { id: "3y", label: "月K 3年" },
 ];
@@ -600,7 +761,7 @@ export function StockWatchlistPage({
   const initialPrefs = loadWatchlistUiPrefs();
   const [chartMode, setChartMode] = useState<ChartMode>(() => initialPrefs.chartMode);
   const [timeframe, setTimeframe] = useState<TechnicalTimeframe>(() => initialPrefs.timeframe);
-  const [gridCols, setGridCols] = useState<2 | 3 | 4>(() => initialPrefs.gridCols);
+  const [gridCols, setGridCols] = useState<2 | 3 | 4 | 5>(() => initialPrefs.gridCols);
   const [showChips, setShowChips] = useState<boolean>(() => initialPrefs.showChips);
 
   useEffect(() => {
@@ -772,7 +933,9 @@ export function StockWatchlistPage({
       ? "grid-cols-1 lg:grid-cols-2"
       : gridCols === 4
         ? "grid-cols-1 md:grid-cols-2 xl:grid-cols-4"
-        : "grid-cols-1 md:grid-cols-2 xl:grid-cols-3";
+        : gridCols === 5
+          ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5"
+          : "grid-cols-1 md:grid-cols-2 xl:grid-cols-3";
 
   return (
     <div className="space-y-5">
@@ -906,9 +1069,9 @@ export function StockWatchlistPage({
               </div>
             )}
 
-            {/* 單頁欄數密度切換（精準對齊 2 / 3 / 4 欄圖示） */}
+            {/* 單頁欄數密度切換（精準對齊 2 / 3 / 4 / 5 欄圖示） */}
             <div className="hidden items-center gap-1 rounded-lg border border-slate-800 bg-slate-950 p-0.5 md:flex">
-              {([2, 3, 4] as const).map((cols) => (
+              {([2, 3, 4, 5] as const).map((cols) => (
                 <button
                   key={cols}
                   type="button"

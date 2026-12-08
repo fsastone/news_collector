@@ -427,12 +427,12 @@ export function LiveMarketSection({
     setSelectedIds(next);
   }
 
-  // 兩層無縫 Squarified Treemap（產業依總市值^0.42、個股依市值^0.35）
+  // 兩層無縫 Squarified Treemap（產業依總市值^0.38、個股依市值^0.33，兼顧大股辨識度與小股可讀性）
   const treemapSectors = useMemo(() => {
     if (sectors.length === 0) return [];
     const sectorInputs = sectors.map((group) => ({
       id: group.sector,
-      value: Math.pow(Math.max(500, group.totalWeight), 0.42),
+      value: Math.pow(Math.max(1200, group.totalWeight), 0.38),
       data: group,
     }));
     const sectorRects = computeSquarifiedTreemap(
@@ -445,7 +445,7 @@ export function LiveMarketSection({
       const innerH = Math.max(36, sRect.h - SECTOR_HEADER_H);
       const stockInputs = sRect.data.stocks.map((st) => ({
         id: st.code,
-        value: Math.pow(Math.max(30, st.marketCapB), 0.35),
+        value: Math.pow(Math.max(90, st.marketCapB), 0.33),
         data: st,
       }));
       const stockRects = computeSquarifiedTreemap(stockInputs, sRect.w, innerH);
@@ -707,9 +707,18 @@ export function LiveMarketSection({
                         {sRect.stockRects.map((stRect) => {
                           const stock = stRect.data;
                           const color = getHeatmapTileColor(stock.changePercent);
-                          const isLarge = stRect.w >= 130 && stRect.h >= 80;
-                          const isMedium = stRect.w >= 72 && stRect.h >= 44;
-                          const isTiny = stRect.w < 46 || stRect.h < 30;
+                          // 依方塊實際面積與短邊動態計算字級（台積電 ~32px、聯發科 ~24-26px、小股 9-11px）
+                          const effDim = Math.min(stRect.w * 0.85, stRect.h * 1.25);
+                          const nameFontPx = Math.max(
+                            9,
+                            Math.min(34, Math.round(effDim * 0.165))
+                          );
+                          const pctFontPx = Math.max(
+                            8,
+                            Math.min(20, Math.round(nameFontPx * 0.62))
+                          );
+                          const showPct = stRect.h >= 24 && stRect.w >= 34;
+                          const showCode = stRect.h >= 62 && stRect.w >= 76;
 
                           return (
                             <button
@@ -728,30 +737,22 @@ export function LiveMarketSection({
                               }}
                               className={`absolute flex flex-col items-center justify-center overflow-hidden border-r border-b border-slate-950/90 px-0.5 text-center transition ${color.bg} ${color.text}`}
                             >
-                              {!isTiny && (
+                              <span
+                                style={{ fontSize: `${nameFontPx}px` }}
+                                className="w-full truncate font-bold leading-tight"
+                              >
+                                {stock.name}
+                              </span>
+                              {showPct && (
                                 <span
-                                  className={`w-full truncate font-bold leading-tight ${
-                                    isLarge
-                                      ? "text-sm"
-                                      : isMedium
-                                        ? "text-[11px]"
-                                        : "text-[10px]"
-                                  }`}
-                                >
-                                  {stock.name}
-                                </span>
-                              )}
-                              {!isTiny && (
-                                <span
-                                  className={`w-full truncate font-mono font-semibold leading-tight tabular-nums ${
-                                    isLarge ? "text-xs" : "text-[10px]"
-                                  }`}
+                                  style={{ fontSize: `${pctFontPx}px` }}
+                                  className="w-full truncate font-mono font-semibold leading-tight tabular-nums opacity-95"
                                 >
                                   {formatSignedPercent(stock.changePercent)}
                                 </span>
                               )}
-                              {isLarge && (
-                                <span className="text-[10px] opacity-75">
+                              {showCode && (
+                                <span className="mt-0.5 text-[10px] leading-none opacity-75">
                                   {stock.code}
                                 </span>
                               )}

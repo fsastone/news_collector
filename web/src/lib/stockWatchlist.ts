@@ -6,7 +6,7 @@ import {
 } from "./marketData";
 
 export type ChartMode = "intraday" | "technical";
-export type TechnicalTimeframe = "3m" | "6m" | "1y" | "3y";
+export type TechnicalTimeframe = "3m" | "1y" | "3y";
 
 export interface WatchlistEntry {
   symbol: string; // e.g. "8358.TWO", "2330.TW"
@@ -378,16 +378,18 @@ function calcKD9(candles: Array<{ high: number; low: number; close: number }>): 
   return { k9: k, d9: d };
 }
 
-function getTimeframeParams(tf: TechnicalTimeframe): { range: string; interval: string } {
+function getTimeframeParams(tf: TechnicalTimeframe): {
+  range: string;
+  interval: string;
+  visibleBars: number;
+} {
   switch (tf) {
     case "3m":
-      return { range: "3mo", interval: "1d" };
-    case "6m":
-      return { range: "6mo", interval: "1d" };
+      return { range: "6mo", interval: "1d", visibleBars: 60 };
     case "1y":
-      return { range: "1y", interval: "1wk" };
+      return { range: "2y", interval: "1wk", visibleBars: 52 };
     case "3y":
-      return { range: "3y", interval: "1mo" };
+      return { range: "5y", interval: "1mo", visibleBars: 36 };
   }
 }
 
@@ -508,7 +510,8 @@ function buildFallbackWatchData(
     };
   });
 
-  const barCount = timeframe === "3m" ? 45 : 52;
+  const { visibleBars } = getTimeframeParams(timeframe);
+  const barCount = visibleBars + 25;
   const rawCandles: Array<{
     time: number;
     dateLabel: string;
@@ -543,12 +546,13 @@ function buildFallbackWatchData(
   }
 
   const closes = rawCandles.map((c) => c.close);
-  const candles: CandlePoint[] = rawCandles.map((c, idx) => ({
+  const allCandles: CandlePoint[] = rawCandles.map((c, idx) => ({
     ...c,
     ma5: calcSMA(closes, idx, 5),
     ma10: calcSMA(closes, idx, 10),
     ma20: calcSMA(closes, idx, 20),
   }));
+  const candles = allCandles.slice(-visibleBars);
 
   const lastCandle = candles[candles.length - 1];
   const { k9, d9 } = calcKD9(candles);
@@ -614,7 +618,7 @@ function cacheKeyFor(symbol: string, tf: TechnicalTimeframe, withChips: boolean)
 export interface WatchlistUiPrefs {
   chartMode: ChartMode;
   timeframe: TechnicalTimeframe;
-  gridCols: 2 | 3 | 4;
+  gridCols: 2 | 3 | 4 | 5;
   showChips: boolean;
 }
 
@@ -628,10 +632,11 @@ export function loadWatchlistUiPrefs(): WatchlistUiPrefs {
       return {
         chartMode: p.chartMode === "technical" ? "technical" : "intraday",
         timeframe:
-          p.timeframe === "6m" || p.timeframe === "1y" || p.timeframe === "3y"
-            ? p.timeframe
-            : "3m",
-        gridCols: p.gridCols === 2 || p.gridCols === 4 ? p.gridCols : 3,
+          p.timeframe === "1y" || p.timeframe === "3y" ? p.timeframe : "3m",
+        gridCols:
+          p.gridCols === 2 || p.gridCols === 4 || p.gridCols === 5
+            ? p.gridCols
+            : 3,
         showChips: typeof p.showChips === "boolean" ? p.showChips : true,
       };
     }
@@ -706,7 +711,7 @@ export async function fetchStockWatchData(
   }
 
   const code = extractStockCode(entry.symbol);
-  const { range, interval } = getTimeframeParams(timeframe);
+  const { range, interval, visibleBars } = getTimeframeParams(timeframe);
 
   try {
     const [intradayRes, histRes, instRes] = await Promise.all([
@@ -841,7 +846,7 @@ export async function fetchStockWatchData(
       ma20: calcSMA(closes, idx, 20),
     }));
 
-    const visibleCandles = candlesWithMA.slice(-55);
+    const visibleCandles = candlesWithMA.slice(-visibleBars);
     const lastCandle = candlesWithMA[candlesWithMA.length - 1];
     const rsi14 = calcRSI14(closes);
     const { k9, d9 } = calcKD9(candlesWithMA);
