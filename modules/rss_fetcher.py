@@ -1,80 +1,227 @@
 import feedparser
+import html
+import re
 import requests
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone, timedelta
-from typing import List, Dict
+from typing import List, Dict, Tuple
 import calendar
 from config.sources import NewsSource
 
-def fetch_all_news(sources: List[NewsSource]) -> List[Dict]:
-    """主函數：依據來源清單抓取所有新聞 (條列式日誌版)"""
-    all_news = []
-    headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
-    
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
+
+_DEFAULT_HEADERS = {
+    'User-Agent': (
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
+        'AppleWebKit/537.36 (KHTML, like Gecko) '
+        'Chrome/131.0.0.0 Safari/537.36'
+    ),
+    'Accept': 'application/rss+xml, application/xml, text/xml, application/json;q=0.9, */*;q=0.8',
+    'Accept-Language': 'zh-TW,zh;q=0.9,en-US;q=0.8,en;q=0.7',
+    'Cache-Control': 'no-cache',
+    'Pragma': 'no-cache',
+}
+
+
+def _strip_html(text: str) -> str:
+    if not text:
+        return ""
+    return _HTML_TAG_RE.sub("", html.unescape(text)).strip()
+
+
+def _parse_cnyes_api_response(
+    payload: Dict,
+    source: NewsSource,
+    time_limit_utc: datetime,
+    gmt8_tz: timezone,
+):
+    """解析鉅亨網官方公開 JSON API (api.cnyes.com/media/api/v1/newslist/...)"""
+    data_list = payload.get("items", {}).get("data", []) if isinstance(payload, dict) else []
+    raw_entries_count = len(data_list)
+    fresh_entries_count = 0
+    collected: List[Dict] = []
+
+    for item in data_list:
+        publish_at = item.get("publishAt")
+        if not publish_at:
+            continue
+        published_time_utc = datetime.fromtimestamp(int(publish_at), tz=timezone.utc)
+        if published_time_utc < time_limit_utc:
+            continue
+
+        fresh_entries_count += 1
+        if len(collected) < source.max_items:
+            news_id = item.get("newsId")
+            url = f"https://news.cnyes.com/news/id/{news_id}" if news_id else ""
+            raw_content = item.get("summary") or item.get("content") or ""
+            collected.append({
+                "title": (item.get("title") or "No Title").strip(),
+                "url": url,
+                "content": _strip_html(raw_content),
+                "published_utc": published_time_utc.isoformat(),
+                "published_gmt8_str": published_time_utc.astimezone(gmt8_tz).strftime("%m/%d %H:%M"),
+                "region": source.region,
+                "source_name": source.name,
+            })
+
+    return collected, raw_entries_count, fresh_entries_count
+
+
+def _fetch_single_source(
+    source: NewsSource,
+    time_limit_utc: datetime,
+    gmt8_tz: timezone,
+) -> Tuple[List[Dict], Dict]:
+    target_url = source.get_url()
+    src_type = getattr(source, "source_type", "rss")
+    t0 = time.time()
+
+    try:
+        req_headers = dict(_DEFAULT_HEADERS)
+        if src_type == "cnyes_api":
+            req_headers['Referer'] = 'https://news.cnyes.com/'
+        response = requests.get(target_url, headers=req_headers, timeout=8)
+        response.raise_for_status()
+
+        if src_type == "cnyes_api":
+            collected, raw_entries_count, fresh_entries_count = _parse_cnyes_api_response(
+                response.json(), source, time_limit_utc, gmt8_tz
+            )
+            news_count = len(collected)
+            print(f"➡️  [{source.region}] {source.name} (API {raw_entries_count}) | {fresh_entries_count} >>> {news_count}/{source.max_items}")
+            diag = {
+                "name": source.name,
+                "region": source.region,
+                "source_type": src_type,
+                "url": target_url,
+                "status": "ok" if news_count > 0 else "empty",
+                "raw_count": raw_entries_count,
+                "fresh_count": fresh_entries_count,
+                "kept_count": news_count,
+                "max_items": source.max_items,
+                "duration_ms": int((time.time() - t0) * 1000),
+                "error": "",
+            }
+            return collected, diag
+
+        feed = feedparser.parse(response.text)
+        raw_entries_count = len(feed.entries)
+        fresh_entries_count = 0
+        collected: List[Dict] = []
+
+        for entry in feed.entries:
+            published_time_utc = None
+            if hasattr(entry, 'published_parsed') and entry.published_parsed:
+                published_time_utc = datetime.fromtimestamp(calendar.timegm(entry.published_parsed), tz=timezone.utc)
+            elif hasattr(entry, 'updated_parsed') and entry.updated_parsed:
+                published_time_utc = datetime.fromtimestamp(calendar.timegm(entry.updated_parsed), tz=timezone.utc)
+
+            if not published_time_utc or published_time_utc < time_limit_utc:
+                continue
+
+            fresh_entries_count += 1
+            if len(collected) < source.max_items:
+                content = getattr(entry, 'summary', '') or getattr(entry, 'description', '')
+                collected.append({
+                    'title': getattr(entry, 'title', 'No Title'),
+                    'url': getattr(entry, 'link', ''),
+                    'content': content,
+                    'published_utc': published_time_utc.isoformat(),
+                    'published_gmt8_str': published_time_utc.astimezone(gmt8_tz).strftime("%m/%d %H:%M"),
+                    'region': source.region,
+                    'source_name': source.name
+                })
+
+        news_count = len(collected)
+        print(f"➡️  [{source.region}] {source.name} (R{raw_entries_count}) | {fresh_entries_count} >>> {news_count}/{source.max_items}")
+        status = "ok" if news_count > 0 else ("empty" if raw_entries_count > 0 else "error")
+        error_msg = "" if status != "error" else "RSS 回傳 0 筆內容（可能網址失效或被阻擋）"
+        diag = {
+            "name": source.name,
+            "region": source.region,
+            "source_type": src_type,
+            "url": target_url,
+            "status": status,
+            "raw_count": raw_entries_count,
+            "fresh_count": fresh_entries_count,
+            "kept_count": news_count,
+            "max_items": source.max_items,
+            "duration_ms": int((time.time() - t0) * 1000),
+            "error": error_msg,
+        }
+        return collected, diag
+
+    except Exception as e:
+        err_str = str(e)
+        print(f"❌ [{source.region}] {source.name} 抓取失敗: {err_str[:50]}")
+        diag = {
+            "name": source.name,
+            "region": source.region,
+            "source_type": src_type,
+            "url": target_url,
+            "status": "error",
+            "raw_count": 0,
+            "fresh_count": 0,
+            "kept_count": 0,
+            "max_items": source.max_items,
+            "duration_ms": int((time.time() - t0) * 1000),
+            "error": err_str[:160],
+        }
+        return [], diag
+
+
+def fetch_all_news(sources: List[NewsSource], return_diagnostics: bool = False):
+    """主函數：依據來源清單平行抓取所有新聞 (ThreadPoolExecutor 加速)"""
+    all_news: List[Dict] = []
     time_limit_utc = datetime.now(timezone.utc) - timedelta(hours=24)
     gmt8_tz = timezone(timedelta(hours=8))
 
-    print(f"--- 階段一：RSS 資料蒐集 (來源數: {len(sources)}) ---")
-    
-    for idx, source in enumerate(sources, 1):
-        target_url = source.get_url()
-        news_count = 0
-        raw_entries_count = 0 # 用來記錄 RSS 裡原本有多少則
-        
-        try:
-            # 設定 timeout，避免卡住太久
-            response = requests.get(target_url, headers=headers, timeout=10)
-            feed = feedparser.parse(response.text)
-            
-            # 取得原始總數量 (用於報告顯示)
-            raw_entries_count = len(feed.entries)
-            fresh_entries_count = 0 # 統計 24 小時內的新聞
-            
-            for entry in feed.entries:
-                # 1. 時間過濾
-                published_time_utc = None
-                if hasattr(entry, 'published_parsed') and entry.published_parsed:
-                    published_time_utc = datetime.fromtimestamp(calendar.timegm(entry.published_parsed), tz=timezone.utc)
-                elif hasattr(entry, 'updated_parsed') and entry.updated_parsed:
-                    published_time_utc = datetime.fromtimestamp(calendar.timegm(entry.updated_parsed), tz=timezone.utc)
-                
-                # 若無法解析時間或時間超過 24 小時，則跳過
-                if not published_time_utc or published_time_utc < time_limit_utc:
-                    continue
+    print(f"--- 階段一：RSS / API 平行資料蒐集 (來源數: {len(sources)}) ---")
 
-                # 只要通過時間檢查，就是 Fresh News
-                fresh_entries_count += 1
+    if not sources:
+        return ([], []) if return_diagnostics else []
 
-                # 只有在「目前收集數量 < 上限」的時候，才把新聞存起來
-                if news_count < source.max_items:
-                    # 2. 內容提取
-                    content = getattr(entry, 'summary', '') or getattr(entry, 'description', '')
+    results_by_idx: Dict[int, Tuple[List[Dict], Dict]] = {}
+    max_workers = min(12, len(sources))
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        future_to_idx = {
+            executor.submit(_fetch_single_source, src, time_limit_utc, gmt8_tz): idx
+            for idx, src in enumerate(sources)
+        }
+        for future in as_completed(future_to_idx):
+            idx = future_to_idx[future]
+            try:
+                results_by_idx[idx] = future.result()
+            except Exception as e:
+                src = sources[idx]
+                results_by_idx[idx] = (
+                    [],
+                    {
+                        "name": src.name,
+                        "region": src.region,
+                        "source_type": getattr(src, "source_type", "rss"),
+                        "url": src.get_url(),
+                        "status": "error",
+                        "raw_count": 0,
+                        "fresh_count": 0,
+                        "kept_count": 0,
+                        "max_items": src.max_items,
+                        "duration_ms": 0,
+                        "error": str(e)[:160],
+                    },
+                )
 
-                    # 3. 建立資料物件  
-                    news_item = {
-                        'title': getattr(entry, 'title', 'No Title'),
-                        'url': getattr(entry, 'link', ''),
-                        'content': content,
-                        'published_utc': published_time_utc.isoformat(),
-                        'published_gmt8_str': published_time_utc.astimezone(gmt8_tz).strftime("%m/%d %H:%M"),
-                        'region': source.region,
-                        'source_name': source.name
-                    }
-                    all_news.append(news_item)
-                    news_count += 1
-            
-            # --- 修正後的 Log 格式 ---
-            # 呈現漏斗：來源總數 -> 24h內新鮮數 -> 最終截斷數
-            # 格式：➡️  [地區] RSS (原始數) | 今日數 >>> 保留/上限
-            print(f"➡️  [{source.region}] {source.name} (R{raw_entries_count}) | {fresh_entries_count} >>> {news_count}/{source.max_items}")
-            
-        except Exception as e:
-            # --- 失敗時印出錯誤訊息 ---
-            print(f"❌ [{source.region}] {source.name} 抓取失敗: {str(e)[:50]}")
-            continue
+    diagnostics: List[Dict] = []
+    for idx in range(len(sources)):
+        items, diag = results_by_idx[idx]
+        all_news.extend(items)
+        diagnostics.append(diag)
 
     print("-" * 60)
     print(f"✅ 抓取完成，共蒐集到 {len(all_news)} 則有效新聞。")
+    if return_diagnostics:
+        return all_news, diagnostics
     return all_news
 
 

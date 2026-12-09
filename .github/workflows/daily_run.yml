@@ -1,43 +1,52 @@
 name: Daily News Bot
 
-# 設定觸發條件
+# 設定觸發條件（上線確認首次手動執行正常後，取消下方 schedule 註解即可啟用平日自動排程）
 on:
-  schedule:
-    # 這是 Cron 表達式。GitHub 使用 UTC 時間。
-    # 台灣時間 07:00 = UTC 時間 23:00 (前一天)
-    # 設定：週日到週四的 23:00 (對應台灣週一到週五早上 07:00)
-    - cron: '0 23 * * 0-4'
-  
-  # 允許你在 GitHub 網頁上手動按按鈕測試
+  # schedule:
+  #   # 這是 Cron 表達式。GitHub 使用 UTC 時間。
+  #   # 台灣時間 07:00 = UTC 時間 23:00 (前一天)
+  #   # 設定：週日到週四的 23:00 (對應台灣週一到週五早上 07:00)
+  #   - cron: '0 23 * * 0-4'
+
+  # 允許在 GitHub Actions 網頁手動觸發（支援完整執行或一次性初始化 Firestore 預設值）
   workflow_dispatch:
+    inputs:
+      action:
+        description: "執行模式（full = 抓取 RSS 並 AI 精選；sync-defaults = 僅初始化預設 Prompt/來源至 Firestore）"
+        required: true
+        default: "full"
+        type: choice
+        options:
+          - full
+          - sync-defaults
 
 jobs:
   build-and-run:
-    runs-on: ubuntu-latest  # 使用最新的 Linux 虛擬機
+    runs-on: ubuntu-latest
 
     steps:
-    # 1. 下載你的程式碼到虛擬機
-    - name: Check out code
-      uses: actions/checkout@v3
+      - name: Check out code
+        uses: actions/checkout@v4
 
-    # 2. 設定 Python 環境
-    - name: Set up Python
-      uses: actions/setup-python@v4
-      with:
-        python-version: '3.10'
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
 
-    # 3. 安裝必要的套件
-    - name: Install dependencies
-      run: |
-        pip install requests feedparser google-generativeai python-dotenv
+      - name: Install dependencies
+        run: pip install -r requirements.txt
 
-    # 4. 執行程式 (並且注入環境變數)
-    - name: Run Report Generator
-      env:
-        # 這些變數要在 GitHub 網站的 Settings -> Secrets 設定
-        GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-        TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-      run: |
-        # 使用 full 模式執行
-        python main.py --mode full
+      - name: Run Report Generator / Firestore Sync
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          WEB_APP_URL: ${{ secrets.WEB_APP_URL }}
+          # Telegram 通知永久維持關閉（綜合情報平台以固定網址存取為主）
+          ENABLE_TELEGRAM_NOTIFICATIONS: "false"
+          ACTION_MODE: ${{ inputs.action || 'full' }}
+        run: |
+          if [ "$ACTION_MODE" = "sync-defaults" ]; then
+            python main.py --sync-defaults
+          else
+            python main.py --mode full
+          fi
