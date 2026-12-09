@@ -5,6 +5,7 @@ import {
   CandlestickChart,
   Layers,
   Loader2,
+  Pin,
   Plus,
   RefreshCw,
   Trash2,
@@ -19,6 +20,7 @@ import {
   resolveStockSymbol,
   saveWatchlist,
   saveWatchlistUiPrefs,
+  sortWatchlistPinnedFirst,
   type CandlePoint,
   type ChartMode,
   type IntradayPoint,
@@ -492,6 +494,8 @@ function StockWatchCard({
   onRemove,
   canDrag,
   isDragging,
+  isPinned,
+  onTogglePin,
   isDragOver,
   onDragStart,
   onDragOver,
@@ -502,6 +506,8 @@ function StockWatchCard({
   mode: ChartMode;
   showChips: boolean;
   onRemove: (symbol: string) => void;
+  isPinned: boolean;
+  onTogglePin: (symbol: string) => void;
   canDrag: boolean;
   isDragging: boolean;
   isDragOver: boolean;
@@ -539,7 +545,9 @@ function StockWatchCard({
           ? "border-amber-400 ring-2 ring-amber-400/35"
           : isDragging
             ? "border-slate-600 opacity-45"
-            : "border-slate-800/90 hover:border-slate-700"
+            : isPinned
+              ? "border-amber-500/45 hover:border-amber-400/70"
+              : "border-slate-800/90 hover:border-slate-700"
       }`}
     >
       {/* Header */}
@@ -575,14 +583,32 @@ function StockWatchCard({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => onRemove(data.symbol)}
-          title="從自選股移除"
-          className="rounded-lg p-1 text-slate-500 transition hover:bg-slate-800 hover:text-rose-400"
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-        </button>
+        <div className="flex items-center gap-0.5">
+          <button
+            type="button"
+            onClick={() => onTogglePin(data.symbol)}
+            title={isPinned ? "取消置頂" : "置頂此個股"}
+            aria-label={isPinned ? "取消置頂" : "置頂此個股"}
+            className={`rounded-lg p-1 transition ${
+              isPinned
+                ? "bg-amber-500/15 text-amber-400 hover:bg-amber-500/25"
+                : "text-slate-500 hover:bg-slate-800 hover:text-amber-300"
+            }`}
+          >
+            <Pin
+              className={`h-3.5 w-3.5 ${isPinned ? "fill-current" : ""}`}
+            />
+          </button>
+          <button
+            type="button"
+            onClick={() => onRemove(data.symbol)}
+            title="從自選股移除"
+            aria-label="從自選股移除"
+            className="rounded-lg p-1 text-slate-500 transition hover:bg-slate-800 hover:text-rose-400"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </div>
 
       {/* Chart Area（禁止觸發卡片拖曳，保留給十字線查價互動） */}
@@ -794,8 +820,9 @@ export function StockWatchlistPage({
       const next = [...prev];
       const [moved] = next.splice(fromIdx, 1);
       next.splice(toIdx, 0, moved);
-      saveWatchlist(next);
-      return next;
+      const normalized = sortWatchlistPinnedFirst(next);
+      saveWatchlist(normalized);
+      return normalized;
     });
     setDraggedSymbol(null);
     setDragOverSymbol(null);
@@ -857,7 +884,7 @@ export function StockWatchlistPage({
       const resolved = await resolveStockSymbol(code, name);
       setWatchlist((prev) => {
         if (prev.some((x) => x.symbol === resolved.symbol)) return prev;
-        const next = [resolved, ...prev];
+        const next = sortWatchlistPinnedFirst([resolved, ...prev]);
         saveWatchlist(next);
         return next;
       });
@@ -904,7 +931,7 @@ export function StockWatchlistPage({
         setErrorMsg(`${resolved.name} (${resolved.symbol}) 已在自選股清單中`);
         return;
       }
-      const next = [resolved, ...watchlist];
+      const next = sortWatchlistPinnedFirst([resolved, ...watchlist]);
       saveWatchlist(next);
       setWatchlist(next);
       setInputSymbol("");
@@ -914,6 +941,24 @@ export function StockWatchlistPage({
     } finally {
       setAdding(false);
     }
+  }
+
+  function handleTogglePin(symbol: string) {
+    setWatchlist((prev) => {
+      const target = prev.find((x) => x.symbol === symbol);
+      if (!target) return prev;
+      const others = prev.filter((x) => x.symbol !== symbol);
+      const nextPinned = !target.pinned;
+      const updated: WatchlistEntry = nextPinned
+        ? { ...target, pinned: true }
+        : { symbol: target.symbol, name: target.name };
+      const reordered = nextPinned
+        ? [updated, ...others]
+        : sortWatchlistPinnedFirst([...others.filter((x) => x.pinned), updated, ...others.filter((x) => !x.pinned)]);
+      const normalized = sortWatchlistPinnedFirst(reordered);
+      saveWatchlist(normalized);
+      return normalized;
+    });
   }
 
   function handleRemoveStock(symbol: string) {
@@ -1144,6 +1189,8 @@ export function StockWatchlistPage({
                 mode={chartMode}
                 showChips={showChips}
                 onRemove={handleRemoveStock}
+                isPinned={Boolean(entry.pinned)}
+                onTogglePin={handleTogglePin}
                 canDrag={canDrag}
                 isDragging={draggedSymbol === entry.symbol}
                 isDragOver={

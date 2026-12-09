@@ -1,4 +1,5 @@
 import {
+  classifyYahooFreshness,
   tpexOpenUrl,
   twseOpenUrl,
   yahooUrl,
@@ -11,6 +12,7 @@ export type TechnicalTimeframe = "3m" | "1y" | "3y";
 export interface WatchlistEntry {
   symbol: string; // e.g. "8358.TWO", "2330.TW"
   name: string;   // e.g. "金居", "台積電"
+  pinned?: boolean;
 }
 
 export interface IntradayPoint {
@@ -126,16 +128,33 @@ function finmindUrl(path: string): string {
   return `${PROXY_BASE}/api/finmind${path}`;
 }
 
+export function sortWatchlistPinnedFirst(list: WatchlistEntry[]): WatchlistEntry[] {
+  const pinned: WatchlistEntry[] = [];
+  const rest: WatchlistEntry[] = [];
+  for (const item of list) {
+    if (item.pinned) pinned.push(item);
+    else rest.push(item);
+  }
+  return [...pinned, ...rest];
+}
+
 export function loadWatchlist(): WatchlistEntry[] {
   try {
     const raw = localStorage.getItem(WATCHLIST_STORAGE_KEY);
     if (!raw) return [...DEFAULT_WATCHLIST];
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed) && parsed.length > 0) {
-      return parsed.filter(
-        (x): x is WatchlistEntry =>
-          x && typeof x.symbol === "string" && typeof x.name === "string"
-      );
+      const valid = parsed
+        .filter(
+          (x): x is WatchlistEntry =>
+            x && typeof x.symbol === "string" && typeof x.name === "string"
+        )
+        .map((x) => ({
+          symbol: x.symbol,
+          name: x.name,
+          ...(x.pinned ? { pinned: true } : {}),
+        }));
+      if (valid.length > 0) return sortWatchlistPinnedFirst(valid);
     }
   } catch {
     // ignore
@@ -399,20 +418,6 @@ function formatCandleDate(epochSec: number, tf: TechnicalTimeframe): string {
   const m = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");
   return tf === "3y" ? `${y}/${m}` : `${m}/${day}`;
-}
-
-function formatTwTimeHHMM(epochSec: number): string {
-  return new Intl.DateTimeFormat("zh-TW", {
-    timeZone: "Asia/Taipei",
-    hour12: false,
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(epochSec * 1000));
-}
-
-function isSameTaipeiDay(epochSec: number): boolean {
-  const fmt = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei" });
-  return fmt.format(new Date(epochSec * 1000)) === fmt.format(new Date());
 }
 
 export async function fetchInstitutionalInvestors(
@@ -752,9 +757,18 @@ export async function fetchStockWatchData(
     const change = price - prevClose;
     const changePercent = prevClose > 0 ? (change / prevClose) * 100 : 0;
 
-    // Session bounds: 只有盤中即時才鎖定 X 軸為開收盤區間，收盤後呈現完整走勢
-    const isLiveNow = String(meta.marketState || "").toUpperCase() === "REGULAR";
-    const regPeriod = iResult?.meta?.currentTradingPeriod?.regular;
+    const { freshness, freshnessLabel } = classifyYahooFreshness(
+      meta.marketState,
+      meta.regularMarketTime,
+      false,
+      meta.currentTradingPeriod
+    );
+
+    // Session bounds: 盤中即時鎖定 X 軸為完整開收盤區間（如 09:00~13:30），收盤後呈現完整當日走勢
+    const isLiveNow = freshness === "live";
+    const regPeriod =
+      iResult?.meta?.currentTradingPeriod?.regular ??
+      meta.currentTradingPeriod?.regular;
     const iTs: number[] = iResult?.timestamp ?? [];
     const iQuote = iResult?.indicators?.quote?.[0] ?? {};
     const iCloses: Array<number | null> = iQuote.close ?? [];
@@ -850,22 +864,6 @@ export async function fetchStockWatchData(
     const lastCandle = candlesWithMA[candlesWithMA.length - 1];
     const rsi14 = calcRSI14(closes);
     const { k9, d9 } = calcKD9(candlesWithMA);
-
-    const state = String(meta.marketState || "").toUpperCase();
-    const tradeSec = Number(meta.regularMarketTime) || Math.floor(Date.now() / 1000);
-    const isToday = isSameTaipeiDay(tradeSec);
-    const freshness: MarketFreshness =
-      state === "REGULAR"
-        ? "live"
-        : isToday || state === "POST" || state === "PRE"
-          ? "extended"
-          : "prev_day";
-    const freshnessLabel =
-      freshness === "live"
-        ? "即時"
-        : isToday
-          ? `今日收 ${formatTwTimeHHMM(tradeSec)}`
-          : "收盤";
 
     const open =
       typeof meta.regularMarketOpen === "number"

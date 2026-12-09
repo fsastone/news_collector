@@ -460,15 +460,29 @@ function isSameTaipeiDay(epochSec: number): boolean {
   return fmt.format(new Date(epochSec * 1000)) === fmt.format(new Date());
 }
 
+export interface YahooTradingPeriod {
+  start?: number;
+  end?: number;
+}
+
+export interface YahooCurrentTradingPeriod {
+  pre?: YahooTradingPeriod;
+  regular?: YahooTradingPeriod;
+  post?: YahooTradingPeriod;
+}
+
 /**
- * 修正時差與「今日收 hh:mm」標記邏輯：
- * - 只要最後成交日期是台灣時間「今天」，收盤後一律顯示「今日收 hh:mm」（不會誤標成前日！）
- * - 盤中交易中顯示「即時」；盤前/盤後顯示對應標籤；非今日才顯示「前日 MM/DD」。
+ * 判斷 Yahoo Chart API 回傳的即時 / 盤前盤後 / 收盤狀態：
+ * - 注意：Yahoo `/v8/finance/chart` 通常不會回傳 `meta.marketState`（該欄位主要在 `/v7/finance/quote`），
+ *   因此必須以 `meta.currentTradingPeriod.regular.{start, end}` 搭配 `nowSec` 與 `tradeSec` 判斷是否仍在盤中！
+ * - 只要 `nowSec` 落在今日正規交易時段 `[reg.start, reg.end)` 且 `tradeSec >= reg.start - 900`（排除假日舊資料），
+ *   即判定為「即時」，避免台股/日股在盤中因報價延遲或午休被誤判為「今日收 10:09」。
  */
-function classifyFreshness(
+export function classifyYahooFreshness(
   marketState?: string,
   regularMarketTime?: number,
-  is24h = false
+  is24h = false,
+  currentTradingPeriod?: YahooCurrentTradingPeriod
 ): { freshness: MarketFreshness; freshnessLabel: string; lastTradeTimeStr: string } {
   const nowSec = Math.floor(Date.now() / 1000);
   const tradeSec = regularMarketTime || nowSec;
@@ -493,27 +507,58 @@ function classifyFreshness(
     };
   }
 
-  if (state === "REGULAR" && ageMinutes <= 35) {
+  const reg = currentTradingPeriod?.regular;
+  const pre = currentTradingPeriod?.pre;
+  const post = currentTradingPeriod?.post;
+  const hasRegBounds =
+    typeof reg?.start === "number" &&
+    typeof reg?.end === "number" &&
+    reg.end > reg.start;
+  const inRegularWindow =
+    hasRegBounds && nowSec >= reg!.start! && nowSec < reg!.end!;
+  const hasTodaySessionTrade = hasRegBounds
+    ? tradeSec >= reg!.start! - 900
+    : isSameTaipeiDay(tradeSec);
+
+  if (
+    (inRegularWindow && hasTodaySessionTrade) ||
+    (state === "REGULAR" && ageMinutes <= 35)
+  ) {
     return {
       freshness: "live",
       freshnessLabel: "即時",
       lastTradeTimeStr: `盤中最新 ${timeStr}`,
     };
   }
-  if (state === "PRE" || state === "PREPRE") {
+
+  const inPreWindow =
+    typeof pre?.start === "number" &&
+    typeof pre?.end === "number" &&
+    pre.end > pre.start &&
+    nowSec >= pre.start &&
+    nowSec < pre.end;
+  if (state === "PRE" || state === "PREPRE" || inPreWindow) {
     return {
       freshness: "extended",
       freshnessLabel: `盤前 ${hhmm}`,
       lastTradeTimeStr: `盤前報價 ${timeStr}`,
     };
   }
-  if (state === "POST" || state === "POSTPOST") {
+
+  const inPostWindow =
+    typeof post?.start === "number" &&
+    typeof post?.end === "number" &&
+    post.end > post.start &&
+    nowSec >= post.start &&
+    nowSec < post.end;
+  if (state === "POST" || state === "POSTPOST" || inPostWindow) {
     return {
       freshness: "extended",
       freshnessLabel: `盤後 ${hhmm}`,
       lastTradeTimeStr: `盤後報價 ${timeStr}`,
     };
   }
+
   if (isSameTaipeiDay(tradeSec)) {
     return {
       freshness: "extended",
@@ -702,10 +747,11 @@ async function fetchYahooIndicator(def: IndicatorDef): Promise<MarketIndicator> 
     const change = price - prevClose;
     const changePercent = prevClose > 0 ? (change / prevClose) * 100 : 0;
 
-    const { freshness, freshnessLabel, lastTradeTimeStr } = classifyFreshness(
+    const { freshness, freshnessLabel, lastTradeTimeStr } = classifyYahooFreshness(
       meta.marketState,
       meta.regularMarketTime,
-      Boolean(def.is24h)
+      Boolean(def.is24h),
+      meta.currentTradingPeriod
     );
 
     const regularPeriod = meta.currentTradingPeriod?.regular;
@@ -1399,9 +1445,15 @@ export async function fetchStockHoverDetail(
           pts.push({ time: tsArr[i], price: v });
         }
       }
+      const hoverMeta = iResult?.meta;
       const isLiveNow =
-        String(iResult?.meta?.marketState || "").toUpperCase() === "REGULAR";
-      const reg = iResult?.meta?.currentTradingPeriod?.regular;
+        classifyYahooFreshness(
+          hoverMeta?.marketState,
+          hoverMeta?.regularMarketTime,
+          false,
+          hoverMeta?.currentTradingPeriod
+        ).freshness === "live";
+      const reg = hoverMeta?.currentTradingPeriod?.regular;
       if (pts.length >= 1) {
         intraday = downsamplePoints(pts, 32);
         high = Math.max(...pts.map((p) => p.price));
