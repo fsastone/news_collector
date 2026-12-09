@@ -74,11 +74,11 @@ export interface StockWatchData {
 }
 
 export const DEFAULT_WATCHLIST: WatchlistEntry[] = [
-  { symbol: "8358.TWO", name: "金居" },
   { symbol: "2330.TW", name: "台積電" },
   { symbol: "2454.TW", name: "聯發科" },
   { symbol: "2317.TW", name: "鴻海" },
-  { symbol: "6505.TW", name: "台塑化" },
+  { symbol: "2308.TW", name: "台達電" },
+  { symbol: "2881.TW", name: "富邦金" },
   { symbol: "2603.TW", name: "長榮" },
 ];
 

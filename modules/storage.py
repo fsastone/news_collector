@@ -56,8 +56,8 @@ def _build_default_profile_payload() -> Dict[str, Any]:
     now = _now_iso()
     return {
         "id": DEFAULT_PROFILE_ID,
-        "name": "國際貿易與石化產業（預設）",
-        "description": "針對原油、石化產品、航運指數、地緣政治與亞洲港口災害的高信噪比每日情報篩選。",
+        "name": "全球財經與市場情報（預設）",
+        "description": "針對全球總體經濟、能源與大宗商品、貿易政策與供應鏈事件的高信噪比每日情報篩選。",
         "system_instruction": DEFAULT_SYSTEM_INSTRUCTION.strip(),
         "region_order": list(REGION_ORDER),
         "min_score": 4,

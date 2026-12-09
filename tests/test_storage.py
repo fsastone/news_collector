@@ -1,5 +1,7 @@
 import json
 import os
+from config.sources import SOURCE_CONFIG
+from modules.ai_processor import DEFAULT_SYSTEM_INSTRUCTION
 from modules.storage import StorageClient, _compact_raw_articles
 
 
@@ -21,10 +23,10 @@ def test_local_fallback_sync_and_load(tmp_path, monkeypatch):
     assert cfg["active_profile_id"] == "petrochem_default"
 
     profile = client.load_active_profile()
-    assert "國際貿易與石化產業" in profile["system_instruction"]
+    assert profile["system_instruction"] == DEFAULT_SYSTEM_INSTRUCTION.strip()
 
     sources = client.load_sources()
-    assert len(sources) > 10
+    assert len(sources) == len(SOURCE_CONFIG) and len(sources) >= 5
 
 
 def test_save_raw_articles_and_cleanup(tmp_path, monkeypatch):

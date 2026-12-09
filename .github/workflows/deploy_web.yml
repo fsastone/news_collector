@@ -1,0 +1,147 @@
+name: Deploy Firebase Web & Rules
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "web/**"
+      - "firebase.json"
+      - "firestore.rules"
+      - "firestore.indexes.json"
+      - ".github/workflows/deploy_web.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "web/**"
+      - "modules/**"
+      - "config/**"
+      - "tests/**"
+      - "firebase.json"
+      - "firestore.rules"
+      - ".github/workflows/deploy_web.yml"
+  workflow_dispatch:
+    inputs:
+      deploy_target:
+        description: "部署目標（live = 正式站 + Firestore Rules；hosting_only = 僅正式站前端）"
+        required: true
+        default: "live"
+        type: choice
+        options:
+          - live
+          - hosting_only
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run Python unit tests
+        run: |
+          pip install -r requirements.txt pytest
+          python -m pytest -v tests/
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install web dependencies & typecheck
+        working-directory: web
+        run: |
+          npm ci
+          npm run typecheck
+
+      - name: Build production web bundle
+        working-directory: web
+        env:
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+          VITE_MARKET_PROXY_URL: ${{ secrets.VITE_MARKET_PROXY_URL }}
+        run: npm run build
+
+      - name: Deploy PR Preview Channel
+        if: >
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT_JSON" ]; then
+            echo "⚠️ 未設定 FIREBASE_SERVICE_ACCOUNT_JSON，略過 PR 預覽部署。"
+            exit 0
+          fi
+          SA_FILE="${RUNNER_TEMP}/firebase-sa.json"
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$SA_FILE"
+          chmod 600 "$SA_FILE"
+          PROJECT_ID="$(jq -r '.project_id' "$SA_FILE")"
+          export GOOGLE_APPLICATION_CREDENTIALS="$SA_FILE"
+          npx --yes firebase-tools hosting:channel:deploy "pr-${{ github.event.pull_request.number }}" \
+            --expires 7d \
+            --project "$PROJECT_ID" \
+            --non-interactive
+          rm -f "$SA_FILE"
+
+      - name: Deploy to Firebase Hosting & Firestore Rules (Production)
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          OWNER_EMAIL: ${{ secrets.OWNER_EMAIL }}
+          DEPLOY_TARGET: ${{ inputs.deploy_target || 'live' }}
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT_JSON" ]; then
+            echo "❌ 缺少 GitHub Secret: FIREBASE_SERVICE_ACCOUNT_JSON"
+            exit 1
+          fi
+          SA_FILE="${RUNNER_TEMP}/firebase-sa.json"
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$SA_FILE"
+          chmod 600 "$SA_FILE"
+          PROJECT_ID="$(jq -r '.project_id' "$SA_FILE")"
+          export GOOGLE_APPLICATION_CREDENTIALS="$SA_FILE"
+
+          if [ "$DEPLOY_TARGET" = "hosting_only" ]; then
+            npx --yes firebase-tools deploy \
+              --only hosting \
+              --project "$PROJECT_ID" \
+              --non-interactive
+          else
+            if [ -z "$OWNER_EMAIL" ]; then
+              echo "❌ 缺少 GitHub Secret: OWNER_EMAIL（用於注入 firestore.rules 單人白名單）"
+              rm -f "$SA_FILE"
+              exit 1
+            fi
+            # 在雲端 runner 暫時注入 OWNER_EMAIL（不寫入 Git、不印出日誌）
+            python3 - <<'PY'
+          import os
+          from pathlib import Path
+          owner_email = os.environ["OWNER_EMAIL"].strip()
+          p = Path("firestore.rules")
+          text = p.read_text(encoding="utf-8")
+          if "YOUR_EMAIL@gmail.com" not in text:
+              raise SystemExit("firestore.rules 缺少 YOUR_EMAIL@gmail.com 佔位符")
+          p.write_text(text.replace("YOUR_EMAIL@gmail.com", owner_email), encoding="utf-8")
+          PY
+            npx --yes firebase-tools deploy \
+              --only hosting,firestore:rules,firestore:indexes \
+              --project "$PROJECT_ID" \
+              --non-interactive
+            git checkout -- firestore.rules
+          fi
+          rm -f "$SA_FILE"
