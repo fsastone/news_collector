@@ -10,8 +10,8 @@ export type ChartMode = "intraday" | "technical";
 export type TechnicalTimeframe = "3m" | "1y" | "3y";
 
 export interface WatchlistEntry {
-  symbol: string; // e.g. "8358.TWO", "2330.TW"
-  name: string;   // e.g. "金居", "台積電"
+  symbol: string; // e.g. "5274.TWO", "2330.TW"
+  name: string;   // e.g. "信驊", "台積電"
   pinned?: boolean;
 }
 
@@ -83,7 +83,7 @@ export const DEFAULT_WATCHLIST: WatchlistEntry[] = [
 ];
 
 export const KNOWN_TW_NAMES: Record<string, { name: string; market: "TW" | "TWO" }> = {
-  "8358": { name: "金居", market: "TWO" },
+  "5274": { name: "信驊", market: "TWO" },
   "2330": { name: "台積電", market: "TW" },
   "2454": { name: "聯發科", market: "TW" },
   "2317": { name: "鴻海", market: "TW" },
@@ -480,11 +480,11 @@ function buildFallbackWatchData(
   const code = extractStockCode(entry.symbol);
   const seed = Array.from(code).reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
   const basePrices: Record<string, number> = {
-    "8358": 58.6,
+    "5274": 3680,
     "2330": 1055,
     "2454": 1310,
     "2317": 199.5,
-    "6505": 42.6,
+    "2308": 405,
     "2603": 229,
   };
   const basePrice = basePrices[code] ?? 65 + (seed % 140);

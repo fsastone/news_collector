@@ -998,7 +998,7 @@ export function StockWatchlistPage({
               </h2>
             </div>
             <p className="mt-1 text-xs text-slate-400">
-              單一輕量頁面同時監控多檔上市/上櫃個股（支援 <code>8358.TWO</code>、<code>2330</code> 自動辨識），取代開大量 Yahoo 股市分頁。
+              單一輕量頁面同時監控多檔上市/上櫃個股（支援 <code>5274.TWO</code>、<code>2330</code> 自動辨識），取代開大量 Yahoo 股市分頁。
             </p>
           </div>
 
@@ -1067,7 +1067,7 @@ export function StockWatchlistPage({
               type="text"
               value={inputSymbol}
               onChange={(e) => setInputSymbol(e.target.value)}
-              placeholder="輸入代號 (如 8358 或 8358.TWO / 2330)"
+              placeholder="輸入代號 (如 5274 或 5274.TWO / 2330)"
               className="w-60 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
             />
             <input
@@ -1164,7 +1164,7 @@ export function StockWatchlistPage({
           <Activity className="mx-auto mb-3 h-10 w-10 text-slate-600" />
           <h3 className="text-base font-semibold text-slate-200">自選股清單是空的</h3>
           <p className="mt-1 text-xs text-slate-400">
-            請在上方輸入股票代號（如 8358.TWO、2330）加入監控，或從每日情報頁的台股熱力圖直接點擊個股加入。
+            請在上方輸入股票代號（如 5274.TWO、2330）加入監控，或從每日情報頁的台股熱力圖直接點擊個股加入。
           </p>
         </div>
       ) : (
