@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   CheckCircle2,
+  Download,
   History,
   KeyRound,
   Plus,
@@ -9,6 +10,7 @@ import {
   Save,
   Sliders,
   Trash2,
+  Upload,
 } from "lucide-react";
 import {
   saveActiveConfig,
@@ -65,6 +67,9 @@ export function PromptStudioPage({
   const [newSrcUrl, setNewSrcUrl] = useState("");
   const [newSrcMax, setNewSrcMax] = useState(15);
   const [savingSources, setSavingSources] = useState(false);
+  const [showBulkImport, setShowBulkImport] = useState(false);
+  const [bulkJsonText, setBulkJsonText] = useState("");
+  const [bulkError, setBulkError] = useState<string | null>(null);
 
   function notify(msg: string) {
     setToast(msg);
@@ -184,8 +189,109 @@ export function PromptStudioPage({
     }
   }
 
+  function handleBulkImportSources(mode: "replace" | "append") {
+    setBulkError(null);
+    const trimmed = bulkJsonText.trim();
+    if (!trimmed) {
+      setBulkError("請先貼上 JSON 陣列內容。");
+      return;
+    }
+    try {
+      const parsed = JSON.parse(trimmed);
+      const rawItems = Array.isArray(parsed)
+        ? parsed
+        : Array.isArray(parsed?.items)
+          ? parsed.items
+          : null;
+      if (!rawItems || rawItems.length === 0) {
+        setBulkError("JSON 必須為非空陣列（例如 [{ \"name\": \"...\", \"region\": \"...\", \"url\": \"...\", \"max_items\": 20 }]）。");
+        return;
+      }
+
+      const normalized: RssSourceItem[] = [];
+      rawItems.forEach((raw: Record<string, unknown>, idx: number) => {
+        const nameStr = typeof raw?.name === "string" ? raw.name.trim() : "";
+        if (!nameStr) return;
+        const regionStr =
+          typeof raw.region === "string" && raw.region.trim()
+            ? raw.region.trim()
+            : DEFAULT_REGIONS[0];
+        const urlVal =
+          typeof raw.url === "string" && raw.url.trim() ? raw.url.trim() : null;
+        const keywordsVal = Array.isArray(raw.google_keywords)
+          ? raw.google_keywords.filter((k): k is string => typeof k === "string" && k.trim().length > 0)
+          : null;
+        const siteFilterVal =
+          typeof raw.site_filter === "string" && raw.site_filter.trim()
+            ? raw.site_filter.trim()
+            : null;
+        if (!urlVal && (!keywordsVal || keywordsVal.length === 0) && !siteFilterVal) {
+          return;
+        }
+        const item: RssSourceItem = {
+          id:
+            typeof raw.id === "string" && raw.id.trim()
+              ? raw.id.trim()
+              : `src_${Date.now()}_${idx + 1}`,
+          name: nameStr,
+          region: regionStr,
+          url: urlVal,
+          google_keywords: keywordsVal && keywordsVal.length > 0 ? keywordsVal : null,
+          site_filter: siteFilterVal,
+          max_items: Math.max(1, Math.min(60, Number(raw.max_items) || 15)),
+          enabled: typeof raw.enabled === "boolean" ? raw.enabled : true,
+          source_type: raw.source_type === "cnyes_api" ? "cnyes_api" : "rss",
+          locale: typeof raw.locale === "string" && raw.locale.trim() ? raw.locale.trim() : "en-US",
+        };
+        normalized.push(item);
+      });
+
+      if (normalized.length === 0) {
+        setBulkError("未解析出有效來源（每筆至少需包含 name 以及 url / google_keywords / site_filter 之一）。");
+        return;
+      }
+
+      if (mode === "replace") {
+        setSourceList(normalized);
+        notify(`已匯入並取代為 ${normalized.length} 個來源，記得點擊「儲存來源設定」寫入雲端！`);
+      } else {
+        setSourceList((prev) => {
+          const existingNames = new Set(prev.map((x) => x.name.toLowerCase()));
+          const additions = normalized.filter(
+            (x) => !existingNames.has(x.name.toLowerCase())
+          );
+          notify(`已附加 ${additions.length} 個新來源（略過 ${normalized.length - additions.length} 筆同名），記得點擊「儲存來源設定」！`);
+          return [...prev, ...additions];
+        });
+      }
+      setBulkJsonText("");
+      setShowBulkImport(false);
+    } catch (err) {
+      setBulkError(
+        `JSON 格式解析失敗：${err instanceof Error ? err.message : String(err)}`
+      );
+    }
+  }
+
+  async function handleExportSourcesJson() {
+    const jsonStr = JSON.stringify(sourceList, null, 2);
+    try {
+      await navigator.clipboard.writeText(jsonStr);
+      notify(`已複製 ${sourceList.length} 個來源 JSON 至剪貼簿！`);
+    } catch {
+      const blob = new Blob([jsonStr], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "rss_sources.json";
+      a.click();
+      URL.revokeObjectURL(url);
+      notify(`已下載 ${sourceList.length} 個來源 JSON 檔案！`);
+    }
+  }
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {toast && (
         <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-slate-900 px-4 py-3 text-sm font-medium text-emerald-300 shadow-2xl">
           <CheckCircle2 className="h-4 w-4" />
@@ -194,15 +300,15 @@ export function PromptStudioPage({
       )}
 
       {/* Local Gemini API Key Card */}
-      <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
+      <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <div className="flex items-center gap-2 text-sm font-semibold text-amber-300">
               <KeyRound className="h-4 w-4" />
-              隨選重篩專用 Gemini API Key（Spark 免費方案，僅存於本機瀏覽器）
+              隨選重篩專用 Gemini API Key
             </div>
             <p className="mt-1 text-xs text-slate-400">
-              每日排程使用 GitHub Secrets 的 Key；網頁「隨選題材探勘」則直接由你的瀏覽器呼叫 Gemini，此 Key 不會上傳至資料庫。
+              每日排程使用 GitHub Secrets 的 Key；網頁「隨選題材探勘」則直接由你的瀏覽器呼叫 Gemini，此 Key 僅存於本機瀏覽器、不會上傳至資料庫。
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -398,7 +504,7 @@ export function PromptStudioPage({
       </section>
 
       {/* RSS Sources Manager */}
-      <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
+      <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 sm:p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="inline-flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-sky-400">
@@ -409,16 +515,81 @@ export function PromptStudioPage({
               新聞來源清單管理（啟用中 {sourceList.filter((s) => s.enabled).length} / {sourceList.length}）
             </h2>
           </div>
-          <button
-            type="button"
-            disabled={savingSources}
-            onClick={() => void handleSaveSources()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-sky-400 disabled:opacity-50"
-          >
-            <Save className="h-3.5 w-3.5" />
-            儲存來源設定
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setBulkError(null);
+                setShowBulkImport((v) => !v);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              批次匯入 JSON
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleExportSourcesJson()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
+            >
+              <Download className="h-3.5 w-3.5" />
+              匯出 JSON
+            </button>
+            <button
+              type="button"
+              disabled={savingSources}
+              onClick={() => void handleSaveSources()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-sky-400 disabled:opacity-50"
+            >
+              <Save className="h-3.5 w-3.5" />
+              儲存來源設定
+            </button>
+          </div>
         </div>
+
+        {/* Bulk JSON Import Panel */}
+        {showBulkImport && (
+          <div className="mb-4 rounded-xl border border-sky-500/40 bg-slate-950/80 p-3.5">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-sky-300">
+                批次貼上新聞來源 JSON 陣列（支援 url / google_keywords / site_filter / source_type / locale / max_items）
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowBulkImport(false)}
+                className="text-xs text-slate-400 hover:text-slate-200"
+              >
+                收合
+              </button>
+            </div>
+            <textarea
+              rows={8}
+              value={bulkJsonText}
+              onChange={(e) => setBulkJsonText(e.target.value)}
+              placeholder={`[\n  {\n    "name": "BBC World",\n    "region": "全球經濟",\n    "url": "https://feeds.bbci.co.uk/news/world/rss.xml",\n    "max_items": 20\n  }\n]`}
+              className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 font-mono text-xs text-slate-100 placeholder:text-slate-600 focus:border-sky-400 focus:outline-none"
+            />
+            {bulkError && (
+              <p className="mt-1.5 text-xs text-rose-400">{bulkError}</p>
+            )}
+            <div className="mt-2.5 flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => handleBulkImportSources("append")}
+                className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
+              >
+                附加合併（略過同名）
+              </button>
+              <button
+                type="button"
+                onClick={() => handleBulkImportSources("replace")}
+                className="rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-sky-400"
+              >
+                覆蓋全部來源
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Add New Source Row */}
         <div className="mb-4 grid gap-2 rounded-xl border border-slate-800 bg-slate-950/60 p-3 sm:grid-cols-12">

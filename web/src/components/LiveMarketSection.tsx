@@ -515,9 +515,9 @@ export function LiveMarketSection({
 
   return (
     <>
-      <section className="space-y-4 rounded-2xl border border-slate-800/90 bg-slate-900/45 p-4 sm:p-5">
+      <section className="space-y-2.5">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/70 pb-2">
           <div className="flex flex-wrap items-center gap-2.5">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
               <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />

@@ -983,22 +983,22 @@ export function StockWatchlistPage({
           : "grid-cols-1 md:grid-cols-2 xl:grid-cols-3";
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-2.5">
       {/* Top Control Panel */}
-      <div className="rounded-2xl border border-slate-800/90 bg-slate-900/60 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="border-b border-slate-800/80 pb-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="flex items-center gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
                 <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
                 個股即時看盤室
               </span>
-              <h2 className="text-base font-bold text-white sm:text-lg">
+              <h2 className="text-sm font-bold text-white sm:text-base">
                 多股同步走勢・技術分析・法人籌碼
               </h2>
             </div>
-            <p className="mt-1 text-xs text-slate-400">
-              單一輕量頁面同時監控多檔上市/上櫃個股（支援 <code>5274.TWO</code>、<code>2330</code> 自動辨識），取代開大量 Yahoo 股市分頁。
+            <p className="mt-0.5 text-xs text-slate-400">
+              單一輕量頁面同時監控多檔上市/上櫃個股（支援 <code>5274.TWO</code>、<code>2330</code> 自動辨識）。
             </p>
           </div>
 
@@ -1061,7 +1061,7 @@ export function StockWatchlistPage({
         </div>
 
         {/* Second Toolbar: Add Stock + Timeframe + Grid Density */}
-        <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-800/80 pt-3">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/70 pt-2">
           <form onSubmit={handleAddStock} className="flex flex-wrap items-center gap-2">
             <input
               type="text"
@@ -1168,7 +1168,7 @@ export function StockWatchlistPage({
           </p>
         </div>
       ) : (
-        <div className={`grid gap-3.5 ${gridClass}`}>
+        <div className={`grid gap-2.5 ${gridClass}`}>
           {watchlist.map((entry) => {
             const data = stockDataMap[entry.symbol];
             if (!data) {

@@ -174,13 +174,13 @@ export function DashboardPage({
   }, [rssDiagnostics, diagFilter]);
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-4">
       {/* 區塊一：即時市場資訊（主要指標 ChartQ + 台股產業熱力圖） */}
       <LiveMarketSection onSelectStockForWatchlist={onSelectStockForWatchlist} />
 
       {/* 區塊二：非即時資訊（每日 AI 精選 RSS / API 新聞日報） */}
-      <section className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 pb-3">
+      <section className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/70 pb-2">
           <div className="flex flex-wrap items-center gap-2.5">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/35 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300">
               <Clock className="h-3 w-3" />
