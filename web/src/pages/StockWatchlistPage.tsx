@@ -17,6 +17,7 @@ import {
   getCachedWatchlistSnapshot,
   loadWatchlist,
   loadWatchlistUiPrefs,
+  repairWatchlistChineseNames,
   resolveStockSymbol,
   saveWatchlist,
   saveWatchlistUiPrefs,
@@ -277,6 +278,7 @@ function TechnicalKLineSvgChart({ candles }: { candles: CandlePoint[] }) {
 
   const crossX = hoverIdx !== null ? toX(hoverIdx) : 0;
   const crossY = hovered ? toY(hovered.close) : 0;
+  const isPriceInUpperHalf = hovered ? crossY < priceH * 0.48 : false;
   const priceTagW = 44;
   const dateTagW = 36;
   const clampedDateX = Math.max(
@@ -286,9 +288,13 @@ function TechnicalKLineSvgChart({ candles }: { candles: CandlePoint[] }) {
 
   return (
     <div className="relative select-none">
-      {/* 懸浮 OHLC 價位提示條 */}
+      {/* 懸浮 OHLC 價位提示條：動態避讓 K 線與水平準心線（價位偏上放下方，偏下放上方） */}
       {hovered && (
-        <div className="pointer-events-none absolute top-0.5 right-1 left-1 z-10 flex flex-wrap items-center justify-between gap-1 rounded-md border border-slate-700/90 bg-slate-950/92 px-2 py-0.5 font-mono text-[10px] shadow-lg backdrop-blur-xs">
+        <div
+          className={`pointer-events-none absolute right-1 left-1 z-10 flex flex-wrap items-center justify-between gap-1 rounded-md border border-slate-700/90 bg-slate-950/92 px-2 py-0.5 font-mono text-[10px] shadow-lg backdrop-blur-xs ${
+            isPriceInUpperHalf ? "bottom-4" : "top-0.5"
+          }`}
+        >
           <span className="font-semibold text-amber-300">
             {hovered.dateLabel}
           </span>
@@ -551,13 +557,20 @@ function StockWatchCard({
       }`}
     >
       {/* Header */}
-      <div className="flex items-start justify-between gap-2 border-b border-slate-800/80 pb-2.5">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <h3 className="truncate text-sm font-bold text-white">{data.name}</h3>
-            <span className="font-mono text-xs text-slate-400">{data.symbol}</span>
+      <div className="flex items-start justify-between gap-1.5 border-b border-slate-800/80 pb-2.5">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <h3
+              title={data.name}
+              className="min-w-0 truncate text-sm font-bold text-white"
+            >
+              {data.name}
+            </h3>
+            <span className="shrink-0 font-mono text-[11px] text-slate-400">
+              {data.symbol}
+            </span>
             <span
-              className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
+              className={`shrink-0 whitespace-nowrap rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
                 data.freshness === "live"
                   ? "bg-emerald-500/15 text-emerald-300"
                   : data.freshness === "demo"
@@ -568,7 +581,7 @@ function StockWatchCard({
               {data.freshnessLabel}
             </span>
           </div>
-          <div className="mt-1 flex items-baseline gap-2">
+          <div className="mt-1 flex flex-wrap items-baseline gap-1.5">
             <span className="font-mono text-xl font-bold text-white tabular-nums">
               {fmtPrice(data.price)}
             </span>
@@ -583,7 +596,7 @@ function StockWatchCard({
           </div>
         </div>
 
-        <div className="flex items-center gap-0.5">
+        <div className="flex shrink-0 items-center gap-0.5">
           <button
             type="button"
             onClick={() => onTogglePin(data.symbol)}
@@ -793,6 +806,20 @@ export function StockWatchlistPage({
   useEffect(() => {
     saveWatchlistUiPrefs({ chartMode, timeframe, gridCols, showChips });
   }, [chartMode, timeframe, gridCols, showChips]);
+
+  // 自動將既有英文簡稱的台股（如先前 TPEx 快取缺失的 .TWO 個股）修復為官方中文名稱
+  useEffect(() => {
+    let active = true;
+    void repairWatchlistChineseNames(watchlist).then((repaired) => {
+      if (active && repaired) {
+        setWatchlist(repaired);
+      }
+    });
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // 僅桌面精細指標裝置允許拖曳排序（手機/觸控裝置禁用防誤觸）
   const [canDrag, setCanDrag] = useState(false);

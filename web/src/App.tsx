@@ -298,6 +298,7 @@ export function App() {
                   setPendingWatchStock({ code, name });
                   setActiveTab("watchlist");
                 }}
+                onRefreshBriefings={loadAllData}
                 isLocalDevTestMode={IS_LOCAL_DEV_TEST_MODE}
                 rssDiagnostics={rssDiagnostics}
                 onLocalPipelineFinished={(newBriefings, newDiagnostics) => {

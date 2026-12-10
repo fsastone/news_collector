@@ -397,7 +397,7 @@ export function yahooUrl(path: string): string {
   return `${PROXY_BASE}/api/yahoo${path}`;
 }
 
-function twseMisUrl(path: string): string {
+export function twseMisUrl(path: string): string {
   return `${PROXY_BASE}/api/twse-mis${path}`;
 }
 
@@ -1159,22 +1159,54 @@ async function fetchTwseMisQuotes(
       if (row.c) byCode.set(row.c, row);
     }
 
+    const prevLiveByCode = new Map<string, number>();
+    if (heatmapMemCache) {
+      for (const sec of heatmapMemCache.sectors) {
+        for (const st of sec.stocks) {
+          if (st.isLive && Number.isFinite(st.price) && st.price > 0) {
+            prevLiveByCode.set(st.code, st.price);
+          }
+        }
+      }
+    }
+
+    const parsePositive = (val?: string): number | null => {
+      if (!val) return null;
+      const n = parseFloat(val);
+      return Number.isFinite(n) && n > 0 ? n : null;
+    };
+
+    const parseFirstBookPrice = (book?: string): number | null => {
+      if (!book) return null;
+      for (const token of book.split("_")) {
+        const n = parsePositive(token);
+        if (n !== null) return n;
+      }
+      return null;
+    };
+
     let liveHits = 0;
     const tiles: TwStockTile[] = TW_STOCK_SEEDS.map((seed) => {
       const row = byCode.get(seed.code);
       if (row) {
-        const prevClose = parseFloat(row.y);
-        let price = parseFloat(row.z);
-        if (!Number.isFinite(price)) {
-          const bid = parseFloat((row.b || "").split("_")[0]);
-          price = Number.isFinite(bid) ? bid : prevClose;
-        }
+        const prevClose = parsePositive(row.y);
+        // 證交所 MIS 在漲停/跌停鎖死或撮合瞬間，z 可能為 "-" 或 "0"，且 b/a 第一檔偶爾回傳 "0.0000"
+        // 因此嚴格要求 > 0，依序 fallback：成交價 z → 委買 b → 委賣 a → 當日高/低/開 → 前次快取即時價 → 昨收
+        const price =
+          parsePositive(row.z) ??
+          parseFirstBookPrice(row.b) ??
+          parseFirstBookPrice(row.a) ??
+          parsePositive(row.h) ??
+          parsePositive(row.l) ??
+          parsePositive(row.o) ??
+          prevLiveByCode.get(seed.code) ??
+          prevClose;
         const lots = parseFloat(row.v); // 累積成交量（張）
         const turnoverB =
-          Number.isFinite(lots) && Number.isFinite(price)
+          Number.isFinite(lots) && lots >= 0 && price !== null
             ? (lots * 1000 * price) / 1e8
             : null;
-        if (Number.isFinite(price) && Number.isFinite(prevClose) && prevClose > 0) {
+        if (price !== null && prevClose !== null) {
           liveHits += 1;
           return {
             code: seed.code,
