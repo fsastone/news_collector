@@ -156,28 +156,28 @@ export function App() {
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
       {/* Top Navigation */}
-      <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur">
-        <div className="mx-auto flex max-w-[1860px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/30">
-              <Globe className="h-5 w-5" />
+      <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/95 backdrop-blur">
+        <div className="flex w-full flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 sm:px-3">
+          <div className="flex items-center gap-2">
+            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/30">
+              <Globe className="h-4 w-4" />
             </div>
-            <div>
-              <h1 className="text-sm font-bold tracking-tight text-white sm:text-base">
+            <div className="flex items-baseline gap-2">
+              <h1 className="text-sm font-bold tracking-tight text-white">
                 News Collector 2.0
               </h1>
-              <p className="text-[11px] text-slate-400">
-                國際貿易與石化產業 AI 情報中心
+              <p className="hidden text-[11px] text-slate-400 md:inline">
+                AI 財經與市場情報儀表板
               </p>
             </div>
           </div>
 
           {/* Tabs */}
-          <nav className="flex flex-wrap items-center gap-1 rounded-xl border border-slate-800 bg-slate-900/80 p-1">
+          <nav className="flex flex-wrap items-center gap-1 rounded-lg border border-slate-800/80 bg-slate-900/80 p-0.5">
             <button
               type="button"
               onClick={() => setActiveTab("dashboard")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
                 activeTab === "dashboard"
                   ? "bg-amber-500 text-slate-950 shadow"
                   : "text-slate-300 hover:text-white"
@@ -189,7 +189,7 @@ export function App() {
             <button
               type="button"
               onClick={() => setActiveTab("watchlist")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
                 activeTab === "watchlist"
                   ? "bg-amber-500 text-slate-950 shadow"
                   : "text-slate-300 hover:text-white"
@@ -201,7 +201,7 @@ export function App() {
             <button
               type="button"
               onClick={() => setActiveTab("explorer")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
                 activeTab === "explorer"
                   ? "bg-amber-500 text-slate-950 shadow"
                   : "text-slate-300 hover:text-white"
@@ -213,7 +213,7 @@ export function App() {
             <button
               type="button"
               onClick={() => setActiveTab("studio")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
                 activeTab === "studio"
                   ? "bg-amber-500 text-slate-950 shadow"
                   : "text-slate-300 hover:text-white"
@@ -227,7 +227,7 @@ export function App() {
           {/* Auth / Mode Pill */}
           <div className="flex items-center gap-2">
             {!isFirebaseConfigured ? (
-              <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-300">
+              <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-0.5 text-xs font-medium text-amber-300">
                 Demo 預覽模式
               </span>
             ) : user ? (
@@ -238,7 +238,7 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => void logoutUser()}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-300 hover:bg-slate-800"
                 >
                   <LogOut className="h-3.5 w-3.5" />
                   登出
@@ -248,7 +248,7 @@ export function App() {
               <button
                 type="button"
                 onClick={() => void handleLogin()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-amber-400"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-2.5 py-1 text-xs font-semibold text-slate-950 hover:bg-amber-400"
               >
                 <LogIn className="h-3.5 w-3.5" />
                 Google 登入
@@ -259,9 +259,9 @@ export function App() {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto max-w-[1860px] px-4 py-6 sm:px-6">
+      <main className="w-full px-2 py-2 sm:px-3">
         {authError && (
-          <div className="mb-5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-300">
+          <div className="mb-3 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
             {authError}
           </div>
         )}
