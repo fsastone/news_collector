@@ -252,8 +252,30 @@ class StorageClient:
         return sources
 
     # ------------------------------------------------------------------
-    # 寫入每日全量原始新聞與精選日報 + 自動過期清理
+    # 讀寫每日全量原始新聞與精選日報 + 自動過期清理
     # ------------------------------------------------------------------
+    def load_raw_articles(self, date_str: str) -> Optional[Dict[str, Any]]:
+        if self.is_cloud_enabled:
+            doc = self._db.collection("raw_articles").document(date_str).get()
+            return doc.to_dict() if doc.exists else None
+
+        path = os.path.join(self.data_dir, "raw_articles", f"{date_str}.json")
+        if os.path.exists(path):
+            with open(path, "r", encoding="utf-8") as f:
+                return json.load(f)
+        return None
+
+    def load_daily_briefing(self, date_str: str) -> Optional[Dict[str, Any]]:
+        if self.is_cloud_enabled:
+            doc = self._db.collection("daily_briefings").document(date_str).get()
+            return doc.to_dict() if doc.exists else None
+
+        path = os.path.join(self.data_dir, "daily_briefings", f"{date_str}.json")
+        if os.path.exists(path):
+            with open(path, "r", encoding="utf-8") as f:
+                return json.load(f)
+        return None
+
     def save_raw_articles(self, date_str: str, raw_news: List[Dict[str, Any]]) -> Dict[str, Any]:
         compacted = _compact_raw_articles(raw_news)
         payload = {

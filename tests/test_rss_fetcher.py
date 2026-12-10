@@ -53,7 +53,7 @@ def test_fetch_cnyes_api_source_filters_24h_and_strips_html():
         locale="zh-TW",
     )
 
-    with patch("modules.rss_fetcher.requests.get", return_value=mock_resp):
+    with patch("modules.rss_fetcher.requests.Session.get", return_value=mock_resp):
         items = fetch_all_news([src])
 
     assert len(items) == 1
@@ -80,7 +80,7 @@ def test_fetch_all_news_return_diagnostics_tracks_ok_and_error():
         }
     }
 
-    def fake_get(url, **kwargs):
+    def fake_get(self, url, **kwargs):
         if "broken.example" in url:
             raise RuntimeError("Connection timeout")
         return ok_resp
@@ -99,7 +99,7 @@ def test_fetch_all_news_return_diagnostics_tracks_ok_and_error():
         ),
     ]
 
-    with patch("modules.rss_fetcher.requests.get", side_effect=fake_get):
+    with patch("modules.rss_fetcher.requests.Session.get", side_effect=fake_get, autospec=True):
         items, diagnostics = fetch_all_news(sources, return_diagnostics=True)
 
     assert len(items) == 1

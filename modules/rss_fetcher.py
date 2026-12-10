@@ -2,10 +2,13 @@ import feedparser
 import html
 import re
 import requests
+from requests.adapters import HTTPAdapter
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone, timedelta
-from typing import List, Dict, Tuple
+from typing import List, Dict, Tuple, Optional
+from urllib.parse import urlparse
 import calendar
 from config.sources import NewsSource
 
@@ -22,6 +25,15 @@ _DEFAULT_HEADERS = {
     'Cache-Control': 'no-cache',
     'Pragma': 'no-cache',
 }
+
+
+def _build_http_session(pool_size: int = 24) -> requests.Session:
+    session = requests.Session()
+    adapter = HTTPAdapter(pool_connections=pool_size, pool_maxsize=pool_size)
+    session.mount("http://", adapter)
+    session.mount("https://", adapter)
+    session.headers.update(_DEFAULT_HEADERS)
+    return session
 
 
 def _strip_html(text: str) -> str:
@@ -72,16 +84,35 @@ def _fetch_single_source(
     source: NewsSource,
     time_limit_utc: datetime,
     gmt8_tz: timezone,
+    session: Optional[requests.Session] = None,
+    host_semaphores: Optional[Dict[str, threading.Semaphore]] = None,
+    host_lock: Optional[threading.Lock] = None,
 ) -> Tuple[List[Dict], Dict]:
     target_url = source.get_url()
     src_type = getattr(source, "source_type", "rss")
     t0 = time.time()
 
+    sem = None
+    if host_semaphores is not None and host_lock is not None:
+        host = (urlparse(target_url).netloc or "").lower()
+        if host:
+            with host_lock:
+                sem = host_semaphores.get(host)
+                if sem is None:
+                    # 同一網域最多同時 2 條連線，避免觸發 Google News / Cloudflare 429 封鎖
+                    sem = threading.Semaphore(2)
+                    host_semaphores[host] = sem
+
     try:
         req_headers = dict(_DEFAULT_HEADERS)
         if src_type == "cnyes_api":
             req_headers['Referer'] = 'https://news.cnyes.com/'
-        response = requests.get(target_url, headers=req_headers, timeout=8)
+        client = session or requests
+        if sem is not None:
+            with sem:
+                response = client.get(target_url, headers=req_headers, timeout=(3, 5))
+        else:
+            response = client.get(target_url, headers=req_headers, timeout=(3, 5))
         response.raise_for_status()
 
         if src_type == "cnyes_api":
@@ -183,34 +214,48 @@ def fetch_all_news(sources: List[NewsSource], return_diagnostics: bool = False):
         return ([], []) if return_diagnostics else []
 
     results_by_idx: Dict[int, Tuple[List[Dict], Dict]] = {}
-    max_workers = min(12, len(sources))
-    with ThreadPoolExecutor(max_workers=max_workers) as executor:
-        future_to_idx = {
-            executor.submit(_fetch_single_source, src, time_limit_utc, gmt8_tz): idx
-            for idx, src in enumerate(sources)
-        }
-        for future in as_completed(future_to_idx):
-            idx = future_to_idx[future]
-            try:
-                results_by_idx[idx] = future.result()
-            except Exception as e:
-                src = sources[idx]
-                results_by_idx[idx] = (
-                    [],
-                    {
-                        "name": src.name,
-                        "region": src.region,
-                        "source_type": getattr(src, "source_type", "rss"),
-                        "url": src.get_url(),
-                        "status": "error",
-                        "raw_count": 0,
-                        "fresh_count": 0,
-                        "kept_count": 0,
-                        "max_items": src.max_items,
-                        "duration_ms": 0,
-                        "error": str(e)[:160],
-                    },
-                )
+    max_workers = min(18, len(sources))
+    session = _build_http_session(pool_size=max(24, max_workers + 4))
+    host_semaphores: Dict[str, threading.Semaphore] = {}
+    host_lock = threading.Lock()
+    try:
+        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            future_to_idx = {
+                executor.submit(
+                    _fetch_single_source,
+                    src,
+                    time_limit_utc,
+                    gmt8_tz,
+                    session,
+                    host_semaphores,
+                    host_lock,
+                ): idx
+                for idx, src in enumerate(sources)
+            }
+            for future in as_completed(future_to_idx):
+                idx = future_to_idx[future]
+                try:
+                    results_by_idx[idx] = future.result()
+                except Exception as e:
+                    src = sources[idx]
+                    results_by_idx[idx] = (
+                        [],
+                        {
+                            "name": src.name,
+                            "region": src.region,
+                            "source_type": getattr(src, "source_type", "rss"),
+                            "url": src.get_url(),
+                            "status": "error",
+                            "raw_count": 0,
+                            "fresh_count": 0,
+                            "kept_count": 0,
+                            "max_items": src.max_items,
+                            "duration_ms": 0,
+                            "error": str(e)[:160],
+                        },
+                    )
+    finally:
+        session.close()
 
     diagnostics: List[Dict] = []
     for idx in range(len(sources)):
