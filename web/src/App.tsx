@@ -87,7 +87,7 @@ export function App() {
     setLoadingData(true);
     try {
       const [bList, cfg, profs, srcs] = await Promise.all([
-        fetchRecentBriefings(14),
+        fetchRecentBriefings(90),
         fetchActiveConfig(),
         fetchProfiles(),
         fetchSources(),

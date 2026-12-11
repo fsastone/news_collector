@@ -18,6 +18,7 @@ import {
   fetchTaiwanHeatmap,
   getCachedDashboardMarket,
   INDICATOR_CATALOG,
+  isTaiwanStockMarketOpenNow,
   loadSelectedIndicatorIds,
   saveSelectedIndicatorIds,
   type MarketFreshness,
@@ -249,28 +250,45 @@ function IndicatorCard({
       </div>
 
       <div className="mt-1 flex items-baseline justify-between gap-1">
-        <div className="truncate font-mono text-sm font-bold tracking-tight text-white tabular-nums">
-          {formatPrice(item.price)}
-        </div>
-        <span
-          className={`shrink-0 rounded px-1 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${toneBadge}`}
-        >
-          {isUp ? "▲" : isDown ? "▼" : ""}
-          {formatSignedPercent(item.changePercent)}
-        </span>
+        {item.freshness === "loading" || !Number.isFinite(item.price) ? (
+          <>
+            <div className="font-mono text-sm font-bold text-slate-500">—</div>
+            <span className="shrink-0 rounded bg-slate-800/80 px-1 py-0.5 font-mono text-[10px] text-slate-500">
+              —
+            </span>
+          </>
+        ) : (
+          <>
+            <div className="truncate font-mono text-sm font-bold tracking-tight text-white tabular-nums">
+              {formatPrice(item.price)}
+            </div>
+            <span
+              className={`shrink-0 rounded px-1 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${toneBadge}`}
+            >
+              {isUp ? "▲" : isDown ? "▼" : ""}
+              {formatSignedPercent(item.changePercent)}
+            </span>
+          </>
+        )}
       </div>
 
       <div className="mt-1">
-        <SparklineChart
-          id={`ind-${item.id}`}
-          points={item.sparkline}
-          sessionStart={item.sessionStart}
-          sessionEnd={item.sessionEnd}
-          prevClose={item.prevClose}
-          isUp={isUp}
-          isFlat={isFlat}
-          heightClass="h-7"
-        />
+        {item.freshness === "loading" || item.sparkline.length === 0 ? (
+          <div className="flex h-7 items-center justify-center rounded bg-slate-950/50 text-[10px] text-slate-500">
+            同步中…
+          </div>
+        ) : (
+          <SparklineChart
+            id={`ind-${item.id}`}
+            points={item.sparkline}
+            sessionStart={item.sessionStart}
+            sessionEnd={item.sessionEnd}
+            prevClose={item.prevClose}
+            isUp={isUp}
+            isFlat={isFlat}
+            heightClass="h-7"
+          />
+        )}
       </div>
     </div>
   );
@@ -330,6 +348,8 @@ export function LiveMarketSection({
   const [hoverLoading, setHoverLoading] = useState(false);
   const hoverTimerRef = useRef<number | null>(null);
 
+  const lastAutoRefreshRef = useRef<number>(Date.now());
+
   const loadAllMarket = useCallback(
     async (ids: string[], forceRefresh = false) => {
       setRefreshing(true);
@@ -340,9 +360,28 @@ export function LiveMarketSection({
         ]);
         setIndicators(indRes.indicators);
         setIndicatorsLive(indRes.anyLive);
-        setSectors(hmRes.sectors);
-        setHeatmapLive(hmRes.heatmapLive);
+        if (hmRes.sectors.length > 0 || !heatmapLive) {
+          setSectors(hmRes.sectors);
+          setHeatmapLive(hmRes.heatmapLive);
+        }
         setUpdatedAt(indRes.updatedAt || hmRes.updatedAt);
+        lastAutoRefreshRef.current = Date.now();
+      } finally {
+        setRefreshing(false);
+      }
+    },
+    [heatmapLive]
+  );
+
+  const loadIndicatorsOnly = useCallback(
+    async (ids: string[], forceRefresh = false) => {
+      setRefreshing(true);
+      try {
+        const indRes = await fetchSelectedIndicators(ids, forceRefresh);
+        setIndicators(indRes.indicators);
+        setIndicatorsLive(indRes.anyLive);
+        setUpdatedAt(indRes.updatedAt);
+        lastAutoRefreshRef.current = Date.now();
       } finally {
         setRefreshing(false);
       }
@@ -368,7 +407,11 @@ export function LiveMarketSection({
       if (document.visibilityState === "visible") {
         const cached = getCachedDashboardMarket(selectedIds);
         if (!cached.isFresh) {
-          void loadAllMarket(selectedIds, false);
+          if (isTaiwanStockMarketOpenNow() || sectors.length === 0) {
+            void loadAllMarket(selectedIds, false);
+          } else {
+            void loadIndicatorsOnly(selectedIds, false);
+          }
         }
       }
     };
@@ -376,7 +419,25 @@ export function LiveMarketSection({
     return () => {
       document.removeEventListener("visibilitychange", handleVisibility);
     };
-  }, [selectedIds, loadAllMarket]);
+  }, [selectedIds, sectors.length, loadAllMarket, loadIndicatorsOnly]);
+
+  // 智慧動態自動更新（僅頁面可見時執行）：
+  // - 台股開盤時間（週一~五 08:55-13:35）：每 5 分鐘更新主要指標 + 台股熱力圖
+  // - 非台股開盤時間：每 30 分鐘僅更新主要指標（不重抓已收盤之台股熱力圖）
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      const twOpen = isTaiwanStockMarketOpenNow();
+      const intervalMs = twOpen ? 5 * 60_000 : 30 * 60_000;
+      if (Date.now() - lastAutoRefreshRef.current < intervalMs) return;
+      if (twOpen) {
+        void loadAllMarket(selectedIds, true);
+      } else {
+        void loadIndicatorsOnly(selectedIds, true);
+      }
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [selectedIds, loadAllMarket, loadIndicatorsOnly]);
 
   function toggleIndicatorId(id: string) {
     setSelectedIds((prev) => {
@@ -665,7 +726,10 @@ export function LiveMarketSection({
           </div>
 
           {sectors.length === 0 ? (
-            <div className="h-[460px] animate-pulse rounded-xl border border-slate-800 bg-slate-900/60" />
+            <div className="flex h-[460px] flex-col items-center justify-center gap-2 rounded-xl border border-slate-800/80 bg-slate-900/40 text-xs text-slate-400">
+              <Loader2 className="h-5 w-5 animate-spin text-slate-400" />
+              <span>台股產業熱力圖讀取中…</span>
+            </div>
           ) : (
             <>
               {/* 桌面版：無縫緊湊 FinLab Studio 風格 Treemap（固定總高度、零產業間距） */}

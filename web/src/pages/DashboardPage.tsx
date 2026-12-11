@@ -1,9 +1,11 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Calendar,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Clock,
   ExternalLink,
@@ -20,6 +22,201 @@ import type { DailyBriefing, RssDiagnosticsReport } from "../types";
 
 const DAILY_WORKFLOW_URL =
   "https://github.com/fsastone/news_collector/actions/workflows/daily_run.yml";
+
+const WEEKDAY_LABELS = ["日", "一", "二", "三", "四", "五", "六"];
+
+function parseYmd(ymd: string): { year: number; month: number; day: number } {
+  const [y, m, d] = ymd.split("-").map(Number);
+  if (Number.isFinite(y) && Number.isFinite(m) && Number.isFinite(d)) {
+    return { year: y, month: m, day: d };
+  }
+  const now = new Date();
+  return {
+    year: now.getFullYear(),
+    month: now.getMonth() + 1,
+    day: now.getDate(),
+  };
+}
+
+function toYmd(year: number, month: number, day: number): string {
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+function BriefingCalendarPicker({
+  availableDates,
+  selectedDate,
+  onSelectDate,
+}: {
+  availableDates: string[]; // descending: newest first
+  selectedDate: string;
+  onSelectDate: (date: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const parsedSel = parseYmd(selectedDate);
+  const [viewYear, setViewYear] = useState(parsedSel.year);
+  const [viewMonth, setViewMonth] = useState(parsedSel.month);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+
+  const availableSet = useMemo(() => new Set(availableDates), [availableDates]);
+  const curIdx = availableDates.indexOf(selectedDate);
+  // availableDates 由新到舊排序：index + 1 是較舊的前一天，index - 1 是較新的後一天
+  const olderDate =
+    curIdx >= 0 && curIdx + 1 < availableDates.length
+      ? availableDates[curIdx + 1]
+      : null;
+  const newerDate = curIdx > 0 ? availableDates[curIdx - 1] : null;
+
+  useEffect(() => {
+    const p = parseYmd(selectedDate);
+    setViewYear(p.year);
+    setViewMonth(p.month);
+  }, [selectedDate]);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [open]);
+
+  function shiftMonth(delta: number) {
+    const d = new Date(viewYear, viewMonth - 1 + delta, 1);
+    setViewYear(d.getFullYear());
+    setViewMonth(d.getMonth() + 1);
+  }
+
+  const firstWeekday = new Date(viewYear, viewMonth - 1, 1).getDay();
+  const daysInMonth = new Date(viewYear, viewMonth, 0).getDate();
+  const cells: Array<number | null> = [
+    ...Array.from({ length: firstWeekday }, () => null),
+    ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
+  ];
+
+  return (
+    <div ref={wrapRef} className="relative inline-flex items-center">
+      <div className="inline-flex items-center overflow-hidden rounded-lg border border-slate-700 bg-slate-900">
+        <button
+          type="button"
+          disabled={!olderDate}
+          onClick={() => olderDate && onSelectDate(olderDate)}
+          title={olderDate ? `前一份日報 (${olderDate})` : "已是最舊一份日報"}
+          aria-label="前一份日報"
+          className="px-1.5 py-1.5 text-slate-300 transition hover:bg-slate-800 hover:text-white disabled:cursor-not-allowed disabled:opacity-30"
+        >
+          <ChevronLeft className="h-3.5 w-3.5" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          title="開啟月曆檢索歷史日報"
+          className="inline-flex items-center gap-1.5 border-x border-slate-800 px-2.5 py-1.5 font-mono text-xs font-medium text-slate-100 transition hover:bg-slate-800"
+        >
+          <Calendar className="h-3.5 w-3.5 text-amber-400" />
+          <span>{selectedDate}</span>
+        </button>
+
+        <button
+          type="button"
+          disabled={!newerDate}
+          onClick={() => newerDate && onSelectDate(newerDate)}
+          title={newerDate ? `後一份日報 (${newerDate})` : "已是最新一份日報"}
+          aria-label="後一份日報"
+          className="px-1.5 py-1.5 text-slate-300 transition hover:bg-slate-800 hover:text-white disabled:cursor-not-allowed disabled:opacity-30"
+        >
+          <ChevronRight className="h-3.5 w-3.5" />
+        </button>
+      </div>
+
+      {open && (
+        <div className="absolute right-0 top-full z-40 mt-1.5 w-64 rounded-xl border border-slate-700/90 bg-slate-900/98 p-3 shadow-2xl backdrop-blur">
+          <div className="mb-2 flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() => shiftMonth(-1)}
+              className="rounded-md p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+              aria-label="上個月"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <span className="text-xs font-semibold text-slate-100">
+              {viewYear} 年 {viewMonth} 月
+            </span>
+            <button
+              type="button"
+              onClick={() => shiftMonth(1)}
+              className="rounded-md p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+              aria-label="下個月"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="mb-1 grid grid-cols-7 text-center text-[10px] font-medium text-slate-500">
+            {WEEKDAY_LABELS.map((w) => (
+              <div key={w} className="py-0.5">
+                {w}
+              </div>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-7 gap-0.5 text-center">
+            {cells.map((day, idx) => {
+              if (day === null) {
+                return <div key={`empty-${idx}`} className="h-7" />;
+              }
+              const ymd = toYmd(viewYear, viewMonth, day);
+              const hasBriefing = availableSet.has(ymd);
+              const isSelected = ymd === selectedDate;
+              return (
+                <button
+                  key={ymd}
+                  type="button"
+                  disabled={!hasBriefing}
+                  onClick={() => {
+                    onSelectDate(ymd);
+                    setOpen(false);
+                  }}
+                  className={`relative flex h-7 flex-col items-center justify-center rounded-md font-mono text-[11px] transition ${
+                    isSelected
+                      ? "bg-amber-500 font-bold text-slate-950"
+                      : hasBriefing
+                        ? "font-medium text-slate-100 hover:bg-slate-800"
+                        : "cursor-not-allowed text-slate-600/70"
+                  }`}
+                >
+                  <span>{day}</span>
+                  {hasBriefing && !isSelected && (
+                    <span className="absolute bottom-0.5 h-1 w-1 rounded-full bg-amber-400" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="mt-2 flex items-center justify-between border-t border-slate-800 pt-2 text-[10px] text-slate-400">
+            <span className="inline-flex items-center gap-1">
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+              有日報紀錄
+            </span>
+            <span>共 {availableDates.length} 天</span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 interface DashboardPageProps {
   briefings: DailyBriefing[];
@@ -311,21 +508,11 @@ export function DashboardPage({
             )}
 
             {currentBriefing && (
-              <div className="relative">
-                <Calendar className="pointer-events-none absolute left-2.5 top-2 h-4 w-4 text-slate-400" />
-                <select
-                  value={currentBriefing.date}
-                  onChange={(e) => onSelectDate(e.target.value)}
-                  aria-label="選擇日報日期"
-                  className="rounded-lg border border-slate-700 bg-slate-900 py-1.5 pl-8 pr-3 text-xs font-medium text-slate-100 focus:border-amber-400 focus:outline-none"
-                >
-                  {uniqueBriefings.map((b) => (
-                    <option key={b.date} value={b.date}>
-                      {b.date}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <BriefingCalendarPicker
+                availableDates={uniqueBriefings.map((b) => b.date)}
+                selectedDate={currentBriefing.date}
+                onSelectDate={onSelectDate}
+              />
             )}
           </div>
         </div>
