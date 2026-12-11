@@ -35,6 +35,7 @@ export interface MarketIndicator {
   freshness: MarketFreshness;
   freshnessLabel: string;
   lastTradeTimeStr: string;
+  lastTradeSec?: number;
 }
 
 export interface TwStockTile {
@@ -391,6 +392,10 @@ const TW_STOCK_SEEDS: StockSeed[] = [
 
 const PROXY_BASE =
   (import.meta.env.VITE_MARKET_PROXY_URL as string | undefined)?.replace(/\/$/, "") || "";
+
+export function marketProxyUrl(path: string): string {
+  return `${PROXY_BASE}${path}`;
+}
 
 export function yahooUrl(path: string): string {
   return `${PROXY_BASE}/api/yahoo${path}`;
@@ -876,9 +881,10 @@ async function fetchCnyesTxfIndicator(def: IndicatorDef): Promise<MarketIndicato
 
 async function fetchYahooIndicator(def: IndicatorDef): Promise<MarketIndicator> {
   const encoded = encodeURIComponent(def.symbol);
+  const cacheBucket = Math.floor(Date.now() / 30_000);
   try {
     const res = await fetch(
-      yahooUrl(`/v8/finance/chart/${encoded}?interval=5m&range=1d`),
+      yahooUrl(`/v8/finance/chart/${encoded}?interval=5m&range=1d&_t=${cacheBucket}`),
       { signal: AbortSignal.timeout(7000) }
     );
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -887,6 +893,20 @@ async function fetchYahooIndicator(def: IndicatorDef): Promise<MarketIndicator> 
     const meta = result?.meta;
     if (!meta || typeof meta.regularMarketPrice !== "number") {
       throw new Error("Invalid Yahoo chart payload");
+    }
+
+    const tradeSec = Number(meta.regularMarketTime) || Math.floor(Date.now() / 1000);
+
+    // 防止 Yahoo 邊緣節點在收盤後偶發回傳「前一個交易日」舊快取，覆蓋我們已經拿到的今日收盤資料
+    const prevKnown =
+      indicatorsMemCache?.indicators.find((i) => i.id === def.id && i.isLive) ??
+      loadStaleIndicator(def.id);
+    if (
+      prevKnown &&
+      typeof prevKnown.lastTradeSec === "number" &&
+      tradeSec < prevKnown.lastTradeSec - 60
+    ) {
+      return prevKnown;
     }
 
     const price = Number(meta.regularMarketPrice);
@@ -951,13 +971,13 @@ async function fetchYahooIndicator(def: IndicatorDef): Promise<MarketIndicator> 
     let sessionEnd: number;
 
     if (def.is24h) {
-      // 23~24H 商品（原油、黃金、天然氣、VIX、匯率）：直接呈現最近 12~24 小時滾動走勢，不鎖空盤
+      // 23~24H 商品（原油、黃金、天然氣、匯率）：直接呈現最近 12~24 小時滾動走勢，不鎖空盤
       if (pts.length >= 2) {
         finalPts = downsamplePoints(pts.slice(-48), 40);
         sessionStart = finalPts[0].time;
         sessionEnd = finalPts[finalPts.length - 1].time;
       } else {
-        const t = meta.regularMarketTime || Math.floor(Date.now() / 1000);
+        const t = tradeSec;
         finalPts = [
           { time: t - 3600, price: prevClose },
           { time: t, price },
@@ -968,7 +988,7 @@ async function fetchYahooIndicator(def: IndicatorDef): Promise<MarketIndicator> 
     } else if (freshness === "live") {
       // 只有即時盤中才鎖定 X 軸為總開盤時間，忠實呈現當下開盤進度
       const fallbackStart =
-        pts[0]?.time ?? (meta.regularMarketTime || Math.floor(Date.now() / 1000)) - 16200;
+        pts[0]?.time ?? tradeSec - 16200;
       const fallbackEnd = Math.max(
         pts[pts.length - 1]?.time ?? fallbackStart + 16200,
         fallbackStart + 16200
@@ -990,7 +1010,7 @@ async function fetchYahooIndicator(def: IndicatorDef): Promise<MarketIndicator> 
         sessionStart = finalPts[0].time;
         sessionEnd = finalPts[finalPts.length - 1].time;
       } else {
-        finalPts = [{ time: meta.regularMarketTime || sessionStart, price }];
+        finalPts = [{ time: tradeSec || sessionStart, price }];
       }
     } else {
       // 非即時（今日收 / 盤前 / 盤後 / 前日）：呈現完整開收盤走勢，不鎖定下一個交易時段
@@ -999,7 +1019,7 @@ async function fetchYahooIndicator(def: IndicatorDef): Promise<MarketIndicator> 
         sessionStart = finalPts[0].time;
         sessionEnd = finalPts[finalPts.length - 1].time;
       } else {
-        const t = meta.regularMarketTime || Math.floor(Date.now() / 1000);
+        const t = tradeSec;
         finalPts = [
           { time: t - 3600, price: prevClose },
           { time: t, price },
@@ -1026,6 +1046,7 @@ async function fetchYahooIndicator(def: IndicatorDef): Promise<MarketIndicator> 
       freshness,
       freshnessLabel,
       lastTradeTimeStr,
+      lastTradeSec: tradeSec,
     };
     saveStaleIndicator(item);
     return item;
