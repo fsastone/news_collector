@@ -87,7 +87,7 @@ export function App() {
     setLoadingData(true);
     try {
       const [bList, cfg, profs, srcs] = await Promise.all([
-        fetchRecentBriefings(14),
+        fetchRecentBriefings(90),
         fetchActiveConfig(),
         fetchProfiles(),
         fetchSources(),
@@ -298,6 +298,7 @@ export function App() {
                   setPendingWatchStock({ code, name });
                   setActiveTab("watchlist");
                 }}
+                onRefreshBriefings={loadAllData}
                 isLocalDevTestMode={IS_LOCAL_DEV_TEST_MODE}
                 rssDiagnostics={rssDiagnostics}
                 onLocalPipelineFinished={(newBriefings, newDiagnostics) => {

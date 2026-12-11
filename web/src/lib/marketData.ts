@@ -1,4 +1,4 @@
-export type MarketFreshness = "live" | "extended" | "prev_day" | "demo";
+export type MarketFreshness = "live" | "extended" | "prev_day" | "demo" | "loading";
 
 export interface SparkPoint {
   time: number; // epoch seconds
@@ -219,7 +219,6 @@ export const INDICATOR_CATALOG: IndicatorDef[] = [
     category: "避險",
     unit: "指數",
     source: "yahoo",
-    is24h: true,
     fallbackPrice: 13.85,
     fallbackChangePct: -3.42,
     fallbackSparkline: [14.34, 14.28, 14.2, 14.15, 14.08, 14.02, 13.98, 13.92, 13.88, 13.85],
@@ -397,7 +396,7 @@ export function yahooUrl(path: string): string {
   return `${PROXY_BASE}/api/yahoo${path}`;
 }
 
-function twseMisUrl(path: string): string {
+export function twseMisUrl(path: string): string {
   return `${PROXY_BASE}/api/twse-mis${path}`;
 }
 
@@ -573,6 +572,143 @@ export function classifyYahooFreshness(
   };
 }
 
+export const IS_PRODUCTION_LIVE_ENV =
+  Boolean(
+    import.meta.env.VITE_FIREBASE_API_KEY &&
+      import.meta.env.VITE_FIREBASE_PROJECT_ID
+  ) || Boolean(PROXY_BASE);
+
+const STALE_GRACE_TTL_MS = 30 * 60_000; // 30 分鐘內斷線暫用既有真實報價，絕不跳假資料
+const STALE_INDICATORS_KEY = "news_collector_last_valid_indicators_v1";
+const STALE_HEATMAP_KEY = "news_collector_last_valid_heatmap_v1";
+
+/**
+ * 判斷目前是否為台股開盤時段（台灣時間週一～週五 08:55 ~ 13:35）
+ */
+export function isTaiwanStockMarketOpenNow(): boolean {
+  const now = new Date();
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Taipei",
+    weekday: "short",
+    hour12: false,
+    hour: "2-digit",
+    minute: "2-digit",
+  }).formatToParts(now);
+  const wd = parts.find((p) => p.type === "weekday")?.value ?? "";
+  if (wd === "Sat" || wd === "Sun") return false;
+  const hh = Number(parts.find((p) => p.type === "hour")?.value ?? "0");
+  const mm = Number(parts.find((p) => p.type === "minute")?.value ?? "0");
+  const totalMin = hh * 60 + mm;
+  return totalMin >= 8 * 60 + 55 && totalMin <= 13 * 60 + 35;
+}
+
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function loadStaleIndicator(id: string): MarketIndicator | null {
+  try {
+    const raw = localStorage.getItem(STALE_INDICATORS_KEY);
+    if (!raw) return null;
+    const map = JSON.parse(raw) as Record<
+      string,
+      { ts: number; data: MarketIndicator }
+    >;
+    const hit = map?.[id];
+    if (hit && hit.data && Date.now() - hit.ts <= STALE_GRACE_TTL_MS) {
+      return hit.data;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function saveStaleIndicator(item: MarketIndicator): void {
+  if (!item.isLive || !Number.isFinite(item.price)) return;
+  try {
+    const raw = localStorage.getItem(STALE_INDICATORS_KEY);
+    const map: Record<string, { ts: number; data: MarketIndicator }> = raw
+      ? JSON.parse(raw)
+      : {};
+    map[item.id] = { ts: Date.now(), data: item };
+    localStorage.setItem(STALE_INDICATORS_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function loadStaleHeatmap(): {
+  sectors: TwSectorGroup[];
+  heatmapLive: boolean;
+  heatmapSourceLabel: string;
+  updatedAt: string;
+} | null {
+  try {
+    const raw = localStorage.getItem(STALE_HEATMAP_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      ts: number;
+      sectors: TwSectorGroup[];
+      heatmapSourceLabel: string;
+      updatedAt: string;
+    };
+    if (
+      parsed &&
+      Array.isArray(parsed.sectors) &&
+      parsed.sectors.length > 0 &&
+      Date.now() - parsed.ts <= STALE_GRACE_TTL_MS
+    ) {
+      return {
+        sectors: parsed.sectors,
+        heatmapLive: true,
+        heatmapSourceLabel: parsed.heatmapSourceLabel || "稍早即時行情",
+        updatedAt: parsed.updatedAt || "",
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+function saveStaleHeatmap(
+  sectors: TwSectorGroup[],
+  heatmapSourceLabel: string,
+  updatedAt: string
+): void {
+  try {
+    localStorage.setItem(
+      STALE_HEATMAP_KEY,
+      JSON.stringify({ ts: Date.now(), sectors, heatmapSourceLabel, updatedAt })
+    );
+  } catch {
+    // ignore
+  }
+}
+
+function buildLoadingIndicator(def: IndicatorDef): MarketIndicator {
+  const nowSec = Math.floor(Date.now() / 1000);
+  return {
+    id: def.id,
+    symbol: def.symbol,
+    name: def.name,
+    category: def.category,
+    unit: def.unit,
+    price: Number.NaN,
+    prevClose: Number.NaN,
+    change: 0,
+    changePercent: 0,
+    sparkline: [],
+    sessionStart: nowSec - 3600,
+    sessionEnd: nowSec,
+    isLive: false,
+    freshness: "loading",
+    freshnessLabel: "讀取中…",
+    lastTradeTimeStr: "行情資料同步中，請稍候",
+  };
+}
+
 function buildFallbackIndicator(def: IndicatorDef): MarketIndicator {
   const prevClose = def.fallbackPrice / (1 + def.fallbackChangePct / 100);
   const nowSec = Math.floor(Date.now() / 1000);
@@ -602,6 +738,17 @@ function buildFallbackIndicator(def: IndicatorDef): MarketIndicator {
     freshnessLabel: "模擬",
     lastTradeTimeStr: "離線模擬資料",
   };
+}
+
+function resolveIndicatorFailure(def: IndicatorDef): MarketIndicator {
+  if (!IS_PRODUCTION_LIVE_ENV) {
+    return buildFallbackIndicator(def);
+  }
+  const stale = loadStaleIndicator(def.id);
+  if (stale) {
+    return stale;
+  }
+  return buildLoadingIndicator(def);
 }
 
 /**
@@ -702,7 +849,7 @@ async function fetchCnyesTxfIndicator(def: IndicatorDef): Promise<MarketIndicato
       // keep single-point accurate position on X-axis
     }
 
-    return {
+    const item: MarketIndicator = {
       id: def.id,
       symbol: def.symbol,
       name: def.name,
@@ -720,8 +867,10 @@ async function fetchCnyesTxfIndicator(def: IndicatorDef): Promise<MarketIndicato
       freshnessLabel,
       lastTradeTimeStr: `最新成交 ${formatTwDateTime(tradeTs)}`,
     };
+    saveStaleIndicator(item);
+    return item;
   } catch {
-    return buildFallbackIndicator(def);
+    return resolveIndicatorFailure(def);
   }
 }
 
@@ -860,7 +1009,7 @@ async function fetchYahooIndicator(def: IndicatorDef): Promise<MarketIndicator> 
       }
     }
 
-    return {
+    const item: MarketIndicator = {
       id: def.id,
       symbol: def.symbol,
       name: def.name,
@@ -878,15 +1027,33 @@ async function fetchYahooIndicator(def: IndicatorDef): Promise<MarketIndicator> 
       freshnessLabel,
       lastTradeTimeStr,
     };
+    saveStaleIndicator(item);
+    return item;
   } catch {
-    return buildFallbackIndicator(def);
+    return resolveIndicatorFailure(def);
   }
 }
 
+async function fetchIndicatorWithRetry(def: IndicatorDef): Promise<MarketIndicator> {
+  const fetchOnce = () =>
+    def.source === "cnyes_txf"
+      ? fetchCnyesTxfIndicator(def)
+      : fetchYahooIndicator(def);
+  const first = await fetchOnce();
+  if (first.isLive || !IS_PRODUCTION_LIVE_ENV) {
+    return first;
+  }
+  // 正式環境單次異常時先靜默重試一次，避免瞬斷誤降級
+  await sleepMs(650);
+  return fetchOnce();
+}
+
 // =========================================================================
-// 模組層級記憶體快取 + sessionStorage 快取（切頁零重抓）
+// 模組層級記憶體快取（盤中 4.5 分鐘 / 非盤中 25 分鐘）
 // =========================================================================
-const CACHE_TTL_MS = 3 * 60_000; // 3 分鐘效期
+function getAdaptiveCacheTtlMs(): number {
+  return isTaiwanStockMarketOpenNow() ? 4.5 * 60_000 : 25 * 60_000;
+}
 
 interface CachedIndicators {
   key: string;
@@ -927,12 +1094,13 @@ export function getCachedDashboardMarket(selectedIds: string[]): {
 } {
   const key = selectedIds.join(",");
   const now = Date.now();
+  const ttl = getAdaptiveCacheTtlMs();
   const indFresh =
     indicatorsMemCache !== null &&
     indicatorsMemCache.key === key &&
-    now - indicatorsMemCache.ts < CACHE_TTL_MS;
+    now - indicatorsMemCache.ts < ttl;
   const hmFresh =
-    heatmapMemCache !== null && now - heatmapMemCache.ts < CACHE_TTL_MS;
+    heatmapMemCache !== null && now - heatmapMemCache.ts < ttl;
 
   return {
     indicators:
@@ -953,11 +1121,12 @@ export async function fetchSelectedIndicators(
   forceRefresh = false
 ): Promise<{ indicators: MarketIndicator[]; anyLive: boolean; updatedAt: string }> {
   const key = selectedIds.join(",");
+  const ttl = getAdaptiveCacheTtlMs();
   if (
     !forceRefresh &&
     indicatorsMemCache &&
     indicatorsMemCache.key === key &&
-    Date.now() - indicatorsMemCache.ts < CACHE_TTL_MS
+    Date.now() - indicatorsMemCache.ts < ttl
   ) {
     return {
       indicators: indicatorsMemCache.indicators,
@@ -971,11 +1140,7 @@ export async function fetchSelectedIndicators(
     .filter((d): d is IndicatorDef => Boolean(d));
 
   const indicators = await Promise.all(
-    selectedDefs.map((def) =>
-      def.source === "cnyes_txf"
-        ? fetchCnyesTxfIndicator(def)
-        : fetchYahooIndicator(def)
-    )
+    selectedDefs.map((def) => fetchIndicatorWithRetry(def))
   );
 
   const anyLive = indicators.some((i) => i.isLive);
@@ -1159,22 +1324,54 @@ async function fetchTwseMisQuotes(
       if (row.c) byCode.set(row.c, row);
     }
 
+    const prevLiveByCode = new Map<string, number>();
+    if (heatmapMemCache) {
+      for (const sec of heatmapMemCache.sectors) {
+        for (const st of sec.stocks) {
+          if (st.isLive && Number.isFinite(st.price) && st.price > 0) {
+            prevLiveByCode.set(st.code, st.price);
+          }
+        }
+      }
+    }
+
+    const parsePositive = (val?: string): number | null => {
+      if (!val) return null;
+      const n = parseFloat(val);
+      return Number.isFinite(n) && n > 0 ? n : null;
+    };
+
+    const parseFirstBookPrice = (book?: string): number | null => {
+      if (!book) return null;
+      for (const token of book.split("_")) {
+        const n = parsePositive(token);
+        if (n !== null) return n;
+      }
+      return null;
+    };
+
     let liveHits = 0;
     const tiles: TwStockTile[] = TW_STOCK_SEEDS.map((seed) => {
       const row = byCode.get(seed.code);
       if (row) {
-        const prevClose = parseFloat(row.y);
-        let price = parseFloat(row.z);
-        if (!Number.isFinite(price)) {
-          const bid = parseFloat((row.b || "").split("_")[0]);
-          price = Number.isFinite(bid) ? bid : prevClose;
-        }
+        const prevClose = parsePositive(row.y);
+        // 證交所 MIS 在漲停/跌停鎖死或撮合瞬間，z 可能為 "-" 或 "0"，且 b/a 第一檔偶爾回傳 "0.0000"
+        // 因此嚴格要求 > 0，依序 fallback：成交價 z → 委買 b → 委賣 a → 當日高/低/開 → 前次快取即時價 → 昨收
+        const price =
+          parsePositive(row.z) ??
+          parseFirstBookPrice(row.b) ??
+          parseFirstBookPrice(row.a) ??
+          parsePositive(row.h) ??
+          parsePositive(row.l) ??
+          parsePositive(row.o) ??
+          prevLiveByCode.get(seed.code) ??
+          prevClose;
         const lots = parseFloat(row.v); // 累積成交量（張）
         const turnoverB =
-          Number.isFinite(lots) && Number.isFinite(price)
+          Number.isFinite(lots) && lots >= 0 && price !== null
             ? (lots * 1000 * price) / 1e8
             : null;
-        if (Number.isFinite(price) && Number.isFinite(prevClose) && prevClose > 0) {
+        if (price !== null && prevClose !== null) {
           liveHits += 1;
           return {
             code: seed.code,
@@ -1356,10 +1553,11 @@ export async function fetchTaiwanHeatmap(forceRefresh = false): Promise<{
   heatmapSourceLabel: string;
   updatedAt: string;
 }> {
+  const ttl = getAdaptiveCacheTtlMs();
   if (
     !forceRefresh &&
     heatmapMemCache &&
-    Date.now() - heatmapMemCache.ts < CACHE_TTL_MS
+    Date.now() - heatmapMemCache.ts < ttl
   ) {
     return {
       sectors: heatmapMemCache.sectors,
@@ -1371,24 +1569,76 @@ export async function fetchTaiwanHeatmap(forceRefresh = false): Promise<{
 
   const sharesMap = await loadTaiwanIssuedShares();
   let heatmapRes = await fetchTwseMisQuotes(sharesMap);
+  if (!heatmapRes && IS_PRODUCTION_LIVE_ENV) {
+    // 正式環境瞬斷先靜默重試一次 MIS
+    await sleepMs(650);
+    heatmapRes = await fetchTwseMisQuotes(sharesMap);
+  }
   if (!heatmapRes) {
     heatmapRes = await fetchTwseOpenApiQuotes(sharesMap);
   }
-  const tiles = heatmapRes ? heatmapRes.tiles : buildFallbackTiles(sharesMap);
-  const sectors = groupIntoSectors(tiles);
-  const heatmapLive = Boolean(heatmapRes?.live);
-  const heatmapSourceLabel = heatmapRes?.label ?? "Demo 模擬行情";
+
   const updatedAt = nowTimeStr();
 
+  if (heatmapRes) {
+    const sectors = groupIntoSectors(heatmapRes.tiles);
+    const heatmapLive = Boolean(heatmapRes.live);
+    const heatmapSourceLabel = heatmapRes.label;
+    if (heatmapLive) {
+      saveStaleHeatmap(sectors, heatmapSourceLabel, updatedAt);
+    }
+    heatmapMemCache = {
+      ts: Date.now(),
+      sectors,
+      heatmapLive,
+      heatmapSourceLabel,
+      updatedAt,
+    };
+    return { sectors, heatmapLive, heatmapSourceLabel, updatedAt };
+  }
+
+  // 正式環境抓取失敗：優先回傳 30 分鐘內的既有真實熱力圖，否則回傳空陣列以「讀取中…」溫和降級，絕不顯示假紅盤！
+  if (IS_PRODUCTION_LIVE_ENV) {
+    if (
+      heatmapMemCache &&
+      heatmapMemCache.heatmapLive &&
+      Date.now() - heatmapMemCache.ts <= STALE_GRACE_TTL_MS
+    ) {
+      return {
+        sectors: heatmapMemCache.sectors,
+        heatmapLive: true,
+        heatmapSourceLabel: heatmapMemCache.heatmapSourceLabel,
+        updatedAt: heatmapMemCache.updatedAt,
+      };
+    }
+    const stale = loadStaleHeatmap();
+    if (stale) {
+      return stale;
+    }
+    return {
+      sectors: [],
+      heatmapLive: false,
+      heatmapSourceLabel: "讀取中…",
+      updatedAt: "",
+    };
+  }
+
+  // 僅離線 Demo 預覽模式允許顯示模擬數據
+  const tiles = buildFallbackTiles(sharesMap);
+  const sectors = groupIntoSectors(tiles);
   heatmapMemCache = {
     ts: Date.now(),
     sectors,
-    heatmapLive,
-    heatmapSourceLabel,
+    heatmapLive: false,
+    heatmapSourceLabel: "Demo 模擬行情",
     updatedAt,
   };
-
-  return { sectors, heatmapLive, heatmapSourceLabel, updatedAt };
+  return {
+    sectors,
+    heatmapLive: false,
+    heatmapSourceLabel: "Demo 模擬行情",
+    updatedAt,
+  };
 }
 
 // =========================================================================

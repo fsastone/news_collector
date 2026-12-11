@@ -1,6 +1,7 @@
 import {
   classifyYahooFreshness,
   tpexOpenUrl,
+  twseMisUrl,
   twseOpenUrl,
   yahooUrl,
   type MarketFreshness,
@@ -117,7 +118,7 @@ export const KNOWN_TW_NAMES: Record<string, { name: string; market: "TW" | "TWO"
 };
 
 const WATCHLIST_STORAGE_KEY = "news_collector_stock_watchlist_v1";
-const TW_DIR_STORAGE_KEY = "news_collector_tw_stock_directory_v1";
+const TW_DIR_STORAGE_KEY = "news_collector_tw_stock_directory_v2";
 const TW_DIR_TTL_MS = 7 * 24 * 3600_000; // 7 天更新一次官方中文名字典
 const STOCK_CACHE_TTL_MS = 3 * 60_000; // 個股報價 3 分鐘記憶體快取
 
@@ -181,6 +182,39 @@ type TwStockDir = Record<string, { name: string; market: "TW" | "TWO" }>;
 let twDirectoryMem: TwStockDir | null = null;
 let twDirectoryPromise: Promise<TwStockDir> | null = null;
 
+function hasChineseChar(text?: string | null): boolean {
+  return Boolean(text && /[\u4e00-\u9fff]/.test(text));
+}
+
+async function lookupTwMisChineseNames(
+  codes: string[]
+): Promise<Record<string, { name: string; market: "TW" | "TWO" }>> {
+  const unique = Array.from(new Set(codes.filter((c) => /^\d{4,6}[A-Z]?$/.test(c))));
+  if (unique.length === 0) return {};
+  const result: Record<string, { name: string; market: "TW" | "TWO" }> = {};
+  const exCh = unique.flatMap((c) => [`otc_${c}.tw`, `tse_${c}.tw`]).join("|");
+  try {
+    const res = await fetch(
+      twseMisUrl(`/stock/api/getStockInfo.jsp?ex_ch=${encodeURIComponent(exCh)}&json=1&delay=0`),
+      { signal: AbortSignal.timeout(6000) }
+    );
+    if (!res.ok) return result;
+    const data = await res.json();
+    const rows: Array<Record<string, string>> = data?.msgArray ?? [];
+    for (const row of rows) {
+      const code = row.c?.trim();
+      const name = row.n?.trim();
+      if (code && name && hasChineseChar(name)) {
+        const market: "TW" | "TWO" = row.ex === "otc" ? "TWO" : "TW";
+        result[code] = { name, market };
+      }
+    }
+  } catch {
+    // ignore fallback failure
+  }
+  return result;
+}
+
 async function loadTaiwanStockDirectory(): Promise<TwStockDir> {
   if (twDirectoryMem) return twDirectoryMem;
 
@@ -200,19 +234,23 @@ async function loadTaiwanStockDirectory(): Promise<TwStockDir> {
 
   if (twDirectoryPromise) return twDirectoryPromise;
 
-  // 2. 平行向證交所與櫃買中心 OpenAPI 取得完整中文名稱對照表
+  // 2. 平行向證交所與櫃買中心 OpenAPI（含上櫃報價 + 上櫃公司基本資料）取得完整中文名稱對照表
   twDirectoryPromise = (async () => {
     const dir: TwStockDir = { ...KNOWN_TW_NAMES };
-    const [twseRes, tpexRes] = await Promise.allSettled([
+    const [twseRes, tpexQuotesRes, tpexInfoRes] = await Promise.allSettled([
       fetch(twseOpenUrl("/v1/exchangeReport/STOCK_DAY_ALL"), {
         signal: AbortSignal.timeout(8000),
       }),
       fetch(tpexOpenUrl("/v1/tpex_mainboard_quotes"), {
         signal: AbortSignal.timeout(8000),
       }),
+      fetch(tpexOpenUrl("/v1/mopsfin_t187ap03_O"), {
+        signal: AbortSignal.timeout(8000),
+      }),
     ]);
 
-    let fetchedCount = 0;
+    let twseCount = 0;
+    let tpexCount = 0;
 
     if (twseRes.status === "fulfilled" && twseRes.value.ok) {
       try {
@@ -224,7 +262,7 @@ async function loadTaiwanStockDirectory(): Promise<TwStockDir> {
             const name = r.Name?.trim();
             if (code && name) {
               dir[code] = { name, market: "TW" };
-              fetchedCount++;
+              twseCount++;
             }
           }
         }
@@ -233,19 +271,42 @@ async function loadTaiwanStockDirectory(): Promise<TwStockDir> {
       }
     }
 
-    if (tpexRes.status === "fulfilled" && tpexRes.value.ok) {
+    if (tpexQuotesRes.status === "fulfilled" && tpexQuotesRes.value.ok) {
       try {
         const rows: Array<{
           SecuritiesCompanyCode?: string;
           CompanyName?: string;
-        }> = await tpexRes.value.json();
+          Name?: string;
+        }> = await tpexQuotesRes.value.json();
         if (Array.isArray(rows)) {
           for (const r of rows) {
             const code = r.SecuritiesCompanyCode?.trim();
-            const name = r.CompanyName?.trim();
+            const name = (r.CompanyName || r.Name)?.trim();
             if (code && name) {
               dir[code] = { name, market: "TWO" };
-              fetchedCount++;
+              tpexCount++;
+            }
+          }
+        }
+      } catch {
+        // ignore parse error
+      }
+    }
+
+    if (tpexInfoRes.status === "fulfilled" && tpexInfoRes.value.ok) {
+      try {
+        const rows: Array<{
+          SecuritiesCompanyCode?: string;
+          CompanyAbbreviation?: string;
+          CompanyName?: string;
+        }> = await tpexInfoRes.value.json();
+        if (Array.isArray(rows)) {
+          for (const r of rows) {
+            const code = r.SecuritiesCompanyCode?.trim();
+            const name = (r.CompanyAbbreviation || r.CompanyName)?.trim();
+            if (code && name && !dir[code]) {
+              dir[code] = { name, market: "TWO" };
+              tpexCount++;
             }
           }
         }
@@ -255,7 +316,8 @@ async function loadTaiwanStockDirectory(): Promise<TwStockDir> {
     }
 
     twDirectoryMem = dir;
-    if (fetchedCount > 100) {
+    // 只有當上市與上櫃兩邊字典皆成功載入時才寫入 7 天快取，避免只快取到上市導致上櫃長期顯示英文
+    if (twseCount > 100 && tpexCount > 100) {
       try {
         localStorage.setItem(
           TW_DIR_STORAGE_KEY,
@@ -273,8 +335,48 @@ async function loadTaiwanStockDirectory(): Promise<TwStockDir> {
 }
 
 /**
+ * 自動修復既有的台股自選股英文名稱（例如先前因 TPEx 快取缺失而存成 Yahoo 英文簡稱的 .TWO 標的）
+ */
+export async function repairWatchlistChineseNames(
+  entries: WatchlistEntry[]
+): Promise<WatchlistEntry[] | null> {
+  const needsRepair = entries.filter((e) => {
+    const code = extractStockCode(e.symbol);
+    return /^\d{4,6}[A-Z]?$/.test(code) && !hasChineseChar(e.name);
+  });
+  if (needsRepair.length === 0) return null;
+
+  const dir = await loadTaiwanStockDirectory();
+  const stillMissing: string[] = [];
+  for (const e of needsRepair) {
+    const code = extractStockCode(e.symbol);
+    if (!dir[code] || !hasChineseChar(dir[code].name)) {
+      stillMissing.push(code);
+    }
+  }
+  const misMap =
+    stillMissing.length > 0 ? await lookupTwMisChineseNames(stillMissing) : {};
+
+  let changed = false;
+  const updated = entries.map((e) => {
+    const code = extractStockCode(e.symbol);
+    if (!/^\d{4,6}[A-Z]?$/.test(code) || hasChineseChar(e.name)) return e;
+    const hit = dir[code] ?? misMap[code];
+    if (hit && hasChineseChar(hit.name)) {
+      changed = true;
+      return { ...e, name: hit.name };
+    }
+    return e;
+  });
+
+  if (!changed) return null;
+  saveWatchlist(updated);
+  return updated;
+}
+
+/**
  * 智慧解析股票代號：
- * - 自動從 TWSE / TPEx 官方字典取得繁體中文名稱與精確的上市 (.TW) / 上櫃 (.TWO) 市場別
+ * - 自動從 TWSE / TPEx 官方字典（與證交所 MIS 即時中文名備援）取得繁體中文名稱與精確的上市 (.TW) / 上櫃 (.TWO) 市場別
  */
 export async function resolveStockSymbol(
   input: string,
@@ -288,7 +390,16 @@ export async function resolveStockSymbol(
   const code = extractStockCode(cleaned);
   const isTwCode = /^\d{4,6}[A-Z]?$/.test(code);
   const dir = isTwCode ? await loadTaiwanStockDirectory() : KNOWN_TW_NAMES;
-  const official = dir[code];
+  let official = dir[code];
+
+  // 若 OpenAPI 主字典缺漏（例如新上櫃或快取尚未補齊），直接查證交所 MIS 拿官方中文簡稱
+  if (isTwCode && (!official || !hasChineseChar(official.name))) {
+    const misHit = (await lookupTwMisChineseNames([code]))[code];
+    if (misHit) {
+      official = misHit;
+      if (twDirectoryMem) twDirectoryMem[code] = misHit;
+    }
+  }
 
   if (cleaned.includes(".")) {
     return {
