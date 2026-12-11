@@ -158,7 +158,7 @@ export function App() {
       {/* Top Navigation */}
       <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/95 backdrop-blur">
         <div className="flex w-full flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 sm:px-3">
-          <div className="flex items-center gap-2">
+          <div className="order-1 flex items-center gap-2">
             <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/30">
               <Globe className="h-4 w-4" />
             </div>
@@ -172,67 +172,15 @@ export function App() {
             </div>
           </div>
 
-          {/* Tabs */}
-          <nav className="flex flex-wrap items-center gap-1 rounded-lg border border-slate-800/80 bg-slate-900/80 p-0.5">
-            <button
-              type="button"
-              onClick={() => setActiveTab("dashboard")}
-              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                activeTab === "dashboard"
-                  ? "bg-amber-500 text-slate-950 shadow"
-                  : "text-slate-300 hover:text-white"
-              }`}
-            >
-              <Newspaper className="h-3.5 w-3.5" />
-              每日情報
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("watchlist")}
-              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                activeTab === "watchlist"
-                  ? "bg-amber-500 text-slate-950 shadow"
-                  : "text-slate-300 hover:text-white"
-              }`}
-            >
-              <CandlestickChart className="h-3.5 w-3.5" />
-              個股看盤
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("explorer")}
-              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                activeTab === "explorer"
-                  ? "bg-amber-500 text-slate-950 shadow"
-                  : "text-slate-300 hover:text-white"
-              }`}
-            >
-              <Compass className="h-3.5 w-3.5" />
-              隨選題材探勘
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("studio")}
-              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                activeTab === "studio"
-                  ? "bg-amber-500 text-slate-950 shadow"
-                  : "text-slate-300 hover:text-white"
-              }`}
-            >
-              <Sliders className="h-3.5 w-3.5" />
-              Prompt 與來源
-            </button>
-          </nav>
-
-          {/* Auth / Mode Pill */}
-          <div className="flex items-center gap-2">
+          {/* Auth / Mode Pill（手機版置於右上角與標題同行，避免貼近分頁按鈕誤觸） */}
+          <div className="order-2 flex items-center gap-2 md:order-3">
             {!isFirebaseConfigured ? (
               <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-0.5 text-xs font-medium text-amber-300">
                 Demo 預覽模式
               </span>
             ) : user ? (
               <div className="flex items-center gap-2">
-                <span className="hidden text-xs text-slate-400 sm:inline">
+                <span className="hidden text-xs text-slate-400 lg:inline">
                   {user.email}
                 </span>
                 <button
@@ -255,6 +203,58 @@ export function App() {
               </button>
             )}
           </div>
+
+          {/* Tabs */}
+          <nav className="order-3 flex w-full items-center justify-between gap-1 overflow-x-auto rounded-lg border border-slate-800/80 bg-slate-900/80 p-0.5 md:order-2 md:w-auto md:justify-start">
+            <button
+              type="button"
+              onClick={() => setActiveTab("dashboard")}
+              className={`inline-flex flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium transition md:flex-none md:px-2.5 ${
+                activeTab === "dashboard"
+                  ? "bg-amber-500 text-slate-950 shadow"
+                  : "text-slate-300 hover:text-white"
+              }`}
+            >
+              <Newspaper className="h-3.5 w-3.5 shrink-0" />
+              每日情報
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("watchlist")}
+              className={`inline-flex flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium transition md:flex-none md:px-2.5 ${
+                activeTab === "watchlist"
+                  ? "bg-amber-500 text-slate-950 shadow"
+                  : "text-slate-300 hover:text-white"
+              }`}
+            >
+              <CandlestickChart className="h-3.5 w-3.5 shrink-0" />
+              個股看盤
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("explorer")}
+              className={`inline-flex flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium transition md:flex-none md:px-2.5 ${
+                activeTab === "explorer"
+                  ? "bg-amber-500 text-slate-950 shadow"
+                  : "text-slate-300 hover:text-white"
+              }`}
+            >
+              <Compass className="h-3.5 w-3.5 shrink-0" />
+              隨選探勘
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("studio")}
+              className={`inline-flex flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium transition md:flex-none md:px-2.5 ${
+                activeTab === "studio"
+                  ? "bg-amber-500 text-slate-950 shadow"
+                  : "text-slate-300 hover:text-white"
+              }`}
+            >
+              <Sliders className="h-3.5 w-3.5 shrink-0" />
+              Prompt
+            </button>
+          </nav>
         </div>
       </header>
 

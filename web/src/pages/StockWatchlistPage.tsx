@@ -3,6 +3,8 @@ import {
   Activity,
   BarChart2,
   CandlestickChart,
+  ChevronDown,
+  ChevronUp,
   Layers,
   Loader2,
   Pin,
@@ -502,6 +504,10 @@ function StockWatchCard({
   isDragging,
   isPinned,
   onTogglePin,
+  canMoveUp,
+  canMoveDown,
+  onMoveUp,
+  onMoveDown,
   isDragOver,
   onDragStart,
   onDragOver,
@@ -514,6 +520,10 @@ function StockWatchCard({
   onRemove: (symbol: string) => void;
   isPinned: boolean;
   onTogglePin: (symbol: string) => void;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+  onMoveUp: () => void;
+  onMoveDown: () => void;
   canDrag: boolean;
   isDragging: boolean;
   isDragOver: boolean;
@@ -597,6 +607,30 @@ function StockWatchCard({
         </div>
 
         <div className="flex shrink-0 items-center gap-0.5">
+          {!canDrag && (
+            <>
+              <button
+                type="button"
+                disabled={!canMoveUp}
+                onClick={onMoveUp}
+                title="上移"
+                aria-label="上移"
+                className="rounded-lg p-1 text-slate-400 transition hover:bg-slate-800 hover:text-white disabled:opacity-25"
+              >
+                <ChevronUp className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                disabled={!canMoveDown}
+                onClick={onMoveDown}
+                title="下移"
+                aria-label="下移"
+                className="rounded-lg p-1 text-slate-400 transition hover:bg-slate-800 hover:text-white disabled:opacity-25"
+              >
+                <ChevronDown className="h-4 w-4" />
+              </button>
+            </>
+          )}
           <button
             type="button"
             onClick={() => onTogglePin(data.symbol)}
@@ -855,6 +889,25 @@ export function StockWatchlistPage({
     setDragOverSymbol(null);
   }
 
+  function handleMoveStock(symbol: string, direction: "up" | "down") {
+    setWatchlist((prev) => {
+      const idx = prev.findIndex((x) => x.symbol === symbol);
+      if (idx < 0) return prev;
+      const targetIdx = direction === "up" ? idx - 1 : idx + 1;
+      if (targetIdx < 0 || targetIdx >= prev.length) return prev;
+      // 置頂群組與未置頂群組各自獨立移動，避免跨區跳動
+      if (Boolean(prev[idx].pinned) !== Boolean(prev[targetIdx].pinned)) {
+        return prev;
+      }
+      const next = [...prev];
+      const tmp = next[idx];
+      next[idx] = next[targetIdx];
+      next[targetIdx] = tmp;
+      saveWatchlist(next);
+      return next;
+    });
+  }
+
   const [inputSymbol, setInputSymbol] = useState("");
   const [inputName, setInputName] = useState("");
   const [adding, setAdding] = useState(false);
@@ -1012,9 +1065,10 @@ export function StockWatchlistPage({
   return (
     <div className="space-y-2.5">
       {/* Top Control Panel */}
-      <div className="border-b border-slate-800/80 pb-2.5">
+      <div className="border-b border-slate-800/80 pb-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
+          {/* 手機版隱藏標題與說明（分頁名稱已具說明作用） */}
+          <div className="hidden md:block">
             <div className="flex items-center gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
                 <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
@@ -1029,32 +1083,35 @@ export function StockWatchlistPage({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          {/* 第一列（手機版三個按鈕精簡排在同一行） */}
+          <div className="flex w-full items-center justify-between gap-1 md:w-auto md:justify-start md:gap-2">
             {/* 全域一鍵切換：走勢圖 <-> 技術分析 */}
-            <div className="flex items-center rounded-xl border border-slate-700 bg-slate-950 p-1">
+            <div className="flex shrink-0 items-center rounded-lg border border-slate-700 bg-slate-950 p-0.5 md:rounded-xl md:p-1">
               <button
                 type="button"
                 onClick={() => setChartMode("intraday")}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-semibold transition md:gap-1.5 md:rounded-lg md:px-3 md:py-1.5 md:text-xs ${
                   chartMode === "intraday"
                     ? "bg-amber-500 text-slate-950 shadow"
                     : "text-slate-300 hover:text-white"
                 }`}
               >
-                <TrendingUp className="h-3.5 w-3.5" />
-                全部切換：即時走勢圖
+                <TrendingUp className="h-3 w-3 md:h-3.5 md:w-3.5" />
+                <span className="md:hidden">即時走勢圖</span>
+                <span className="hidden md:inline">全部切換：即時走勢圖</span>
               </button>
               <button
                 type="button"
                 onClick={() => setChartMode("technical")}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-semibold transition md:gap-1.5 md:rounded-lg md:px-3 md:py-1.5 md:text-xs ${
                   chartMode === "technical"
                     ? "bg-amber-500 text-slate-950 shadow"
                     : "text-slate-300 hover:text-white"
                 }`}
               >
-                <CandlestickChart className="h-3.5 w-3.5" />
-                全部切換：技術分析 K 線
+                <CandlestickChart className="h-3 w-3 md:h-3.5 md:w-3.5" />
+                <span className="md:hidden">K線分析</span>
+                <span className="hidden md:inline">全部切換：技術分析 K 線</span>
               </button>
             </div>
 
@@ -1062,62 +1119,71 @@ export function StockWatchlistPage({
             <button
               type="button"
               onClick={() => setShowChips((v) => !v)}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
+              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2 py-1 text-[11px] font-medium transition md:gap-1.5 md:rounded-xl md:px-3 md:py-1.5 md:text-xs ${
                 showChips
                   ? "border-sky-500/50 bg-sky-500/15 text-sky-300"
                   : "border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200"
               }`}
             >
-              <Layers className="h-3.5 w-3.5" />
-              三大法人籌碼
+              <Layers className="h-3 w-3 md:h-3.5 md:w-3.5" />
+              <span className="md:hidden">法人籌碼</span>
+              <span className="hidden md:inline">三大法人籌碼</span>
             </button>
 
-            {/* 更新按鈕 */}
+            {/* 更新按鈕（手機版不顯示最後更新時間） */}
             <button
               type="button"
               onClick={() => void loadAllStocks(watchlist, timeframe, showChips, true)}
               disabled={loadingAll}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-50"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-50 md:gap-1.5 md:rounded-xl md:px-3 md:py-1.5 md:text-xs"
             >
               <RefreshCw
-                className={`h-3.5 w-3.5 ${loadingAll ? "animate-spin text-amber-400" : ""}`}
+                className={`h-3 w-3 md:h-3.5 md:w-3.5 ${loadingAll ? "animate-spin text-amber-400" : ""}`}
               />
-              更新 {updatedAt ? `(${updatedAt})` : ""}
+              <span className="md:hidden">更新</span>
+              <span className="hidden md:inline">
+                更新 {updatedAt ? `(${updatedAt})` : ""}
+              </span>
             </button>
           </div>
         </div>
 
-        {/* Second Toolbar: Add Stock + Timeframe + Grid Density */}
+        {/* Second Toolbar: Add Stock（手機版兩輸入框＋加入按鈕同行）+ Timeframe + Grid Density */}
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/70 pt-2">
-          <form onSubmit={handleAddStock} className="flex flex-wrap items-center gap-2">
+          <form
+            onSubmit={handleAddStock}
+            className="flex w-full items-center gap-1.5 md:w-auto md:gap-2"
+          >
             <input
               type="text"
               value={inputSymbol}
               onChange={(e) => setInputSymbol(e.target.value)}
-              placeholder="輸入代號 (如 5274 或 5274.TWO / 2330)"
-              className="w-60 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+              placeholder="輸入代號（5274.TWO / 2330）"
+              className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-amber-400 focus:outline-none md:w-60 md:flex-none md:px-3"
             />
             <input
               type="text"
               value={inputName}
               onChange={(e) => setInputName(e.target.value)}
-              placeholder="自訂名稱 (選填)"
-              className="w-32 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+              placeholder="名稱(選填)"
+              className="w-20 shrink-0 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-amber-400 focus:outline-none md:w-32 md:px-3"
             />
             <button
               type="submit"
               disabled={adding || !inputSymbol.trim()}
-              className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-50"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-amber-500 px-2.5 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-50 md:px-3"
             >
               {adding ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
                 <Plus className="h-3.5 w-3.5" />
               )}
-              加入自選
+              <span className="md:hidden">加入</span>
+              <span className="hidden md:inline">加入自選</span>
             </button>
-            {errorMsg && <span className="text-xs text-rose-400">{errorMsg}</span>}
+            {errorMsg && <span className="hidden text-xs text-rose-400 md:inline">{errorMsg}</span>}
           </form>
+          {errorMsg && <p className="w-full text-xs text-rose-400 md:hidden">{errorMsg}</p>}
 
           <div className="flex flex-wrap items-center gap-3">
             {/* 全域 K 線週期（技術分析模式下啟用） */}
@@ -1196,8 +1262,13 @@ export function StockWatchlistPage({
         </div>
       ) : (
         <div className={`grid gap-2.5 ${gridClass}`}>
-          {watchlist.map((entry) => {
+          {watchlist.map((entry, idx) => {
             const data = stockDataMap[entry.symbol];
+            const canMoveUp =
+              idx > 0 && Boolean(watchlist[idx - 1].pinned) === Boolean(entry.pinned);
+            const canMoveDown =
+              idx < watchlist.length - 1 &&
+              Boolean(watchlist[idx + 1].pinned) === Boolean(entry.pinned);
             if (!data) {
               return (
                 <div
@@ -1218,6 +1289,10 @@ export function StockWatchlistPage({
                 onRemove={handleRemoveStock}
                 isPinned={Boolean(entry.pinned)}
                 onTogglePin={handleTogglePin}
+                canMoveUp={canMoveUp}
+                canMoveDown={canMoveDown}
+                onMoveUp={() => handleMoveStock(entry.symbol, "up")}
+                onMoveDown={() => handleMoveStock(entry.symbol, "down")}
                 canDrag={canDrag}
                 isDragging={draggedSymbol === entry.symbol}
                 isDragOver={
