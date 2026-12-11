@@ -110,7 +110,7 @@ function BriefingCalendarPicker({
           onClick={() => olderDate && onSelectDate(olderDate)}
           title={olderDate ? `前一份日報 (${olderDate})` : "已是最舊一份日報"}
           aria-label="前一份日報"
-          className="px-1.5 py-1.5 text-slate-300 transition hover:bg-slate-800 hover:text-white disabled:cursor-not-allowed disabled:opacity-30"
+          className="px-1 py-1 sm:px-1.5 sm:py-1.5 text-slate-300 transition hover:bg-slate-800 hover:text-white disabled:cursor-not-allowed disabled:opacity-30"
         >
           <ChevronLeft className="h-3.5 w-3.5" />
         </button>
@@ -118,11 +118,12 @@ function BriefingCalendarPicker({
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
-          title="開啟月曆檢索歷史日報"
-          className="inline-flex items-center gap-1.5 border-x border-slate-800 px-2.5 py-1.5 font-mono text-xs font-medium text-slate-100 transition hover:bg-slate-800"
+          title={`開啟月曆檢索歷史日報 (${selectedDate})`}
+          className="inline-flex items-center gap-1 sm:gap-1.5 border-x border-slate-800 px-1.5 py-1 sm:px-2.5 sm:py-1.5 font-mono text-[11px] sm:text-xs font-medium text-slate-100 transition hover:bg-slate-800"
         >
-          <Calendar className="h-3.5 w-3.5 text-amber-400" />
-          <span>{selectedDate}</span>
+          <Calendar className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-amber-400" />
+          <span className="sm:hidden">{selectedDate.slice(5)}</span>
+          <span className="hidden sm:inline">{selectedDate}</span>
         </button>
 
         <button
@@ -131,7 +132,7 @@ function BriefingCalendarPicker({
           onClick={() => newerDate && onSelectDate(newerDate)}
           title={newerDate ? `後一份日報 (${newerDate})` : "已是最新一份日報"}
           aria-label="後一份日報"
-          className="px-1.5 py-1.5 text-slate-300 transition hover:bg-slate-800 hover:text-white disabled:cursor-not-allowed disabled:opacity-30"
+          className="px-1 py-1 sm:px-1.5 sm:py-1.5 text-slate-300 transition hover:bg-slate-800 hover:text-white disabled:cursor-not-allowed disabled:opacity-30"
         >
           <ChevronRight className="h-3.5 w-3.5" />
         </button>
@@ -497,23 +498,23 @@ export function DashboardPage({
 
       {/* 區塊二：非即時資訊（每日 AI 精選 RSS / API 新聞日報） */}
       <section className="space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/70 pb-2">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/35 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300">
+        <div className="flex items-center justify-between gap-1.5 border-b border-slate-800/70 pb-2 md:flex-wrap md:gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="hidden items-center gap-1.5 rounded-full border border-amber-500/35 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300 md:inline-flex">
               <Clock className="h-3 w-3" />
               非即時・每日定時彙整
             </span>
-            <h2 className="text-base font-bold text-white sm:text-lg">
+            <h2 className="truncate text-xs font-bold text-white sm:text-base md:text-lg">
               AI 精選新聞日報
             </h2>
             {currentBriefing && (
-              <span className="rounded-md bg-slate-800/80 px-2 py-0.5 text-xs font-medium text-slate-300">
+              <span className="hidden rounded-md bg-slate-800/80 px-2 py-0.5 text-xs font-medium text-slate-300 sm:inline">
                 共 {sortedItems.length} 則
               </span>
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1 md:gap-2">
             {/* 僅本地測試模式顯示的手動測試按鈕（部署 Firebase 後自動隱藏） */}
             {isLocalDevTestMode && (
               <>
@@ -582,27 +583,38 @@ export function DashboardPage({
               </>
             )}
 
-            {/* 正式站（Firebase Hosting）：網頁內直接觸發雲端 RSS + AI 精選（透過 Cloudflare Worker 驗證觸發，完成自動更新） */}
+            {/* 正式站（Firebase Hosting）：網頁內直接觸發雲端 RSS + AI 精選 */}
             {!isLocalDevTestMode && (
               <button
                 type="button"
                 disabled={cloudRunPhase !== "idle"}
                 onClick={() => void handleTriggerCloudBriefing()}
                 title="直接觸發雲端抓取最新新聞並執行 AI 精選（同日第二次起自動採用 1/3 增量模式並去重）"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/50 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-300 transition hover:bg-amber-500/25 disabled:cursor-wait disabled:opacity-70"
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-500/50 bg-amber-500/15 px-2 py-1 text-[11px] font-semibold text-amber-300 transition hover:bg-amber-500/25 disabled:cursor-wait disabled:opacity-70 md:gap-1.5 md:px-3 md:py-1.5 md:text-xs"
               >
                 {cloudRunPhase !== "idle" ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <Loader2 className="h-3 w-3 animate-spin md:h-3.5 md:w-3.5" />
                 ) : (
-                  <Sparkles className="h-3.5 w-3.5" />
+                  <Sparkles className="h-3 w-3 md:h-3.5 md:w-3.5" />
                 )}
-                {cloudRunPhase === "triggering"
-                  ? "啟動雲端任務中…"
-                  : cloudRunPhase === "queued"
-                    ? "雲端排隊中…"
-                    : cloudRunPhase === "running"
-                      ? "抓取並 AI 精選中…"
-                      : "手動更新 AI 日報"}
+                <span className="md:hidden">
+                  {cloudRunPhase === "triggering"
+                    ? "啟動中…"
+                    : cloudRunPhase === "queued"
+                      ? "排隊中…"
+                      : cloudRunPhase === "running"
+                        ? "精選中…"
+                        : "更新日報"}
+                </span>
+                <span className="hidden md:inline">
+                  {cloudRunPhase === "triggering"
+                    ? "啟動雲端任務中…"
+                    : cloudRunPhase === "queued"
+                      ? "雲端排隊中…"
+                      : cloudRunPhase === "running"
+                        ? "抓取並 AI 精選中…"
+                        : "手動更新 AI 日報"}
+                </span>
               </button>
             )}
 

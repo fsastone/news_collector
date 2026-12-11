@@ -621,42 +621,46 @@ export function LiveMarketSection({
   return (
     <>
       <section className="space-y-2.5">
-        {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/70 pb-2">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
+        {/* Header（手機版標題與行情/設定按鈕同行，移除標籤與時間節省空間） */}
+        <div className="flex items-center justify-between gap-1.5 border-b border-slate-800/70 pb-2 md:flex-wrap md:gap-2">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="hidden items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300 md:inline-flex">
               <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
               即時市場資訊
             </span>
-            <h2 className="text-base font-bold text-white sm:text-lg">
+            <h2 className="truncate text-xs font-bold text-white sm:text-base md:text-lg">
               全球主要指標與台股產業熱力圖
             </h2>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="flex shrink-0 items-center gap-1 text-xs md:gap-2">
             <button
               type="button"
               onClick={() => void loadAllMarket(selectedIds, true)}
               disabled={refreshing}
-              className="group inline-flex min-w-[144px] items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-amber-500/60 hover:bg-slate-800 hover:text-amber-300 disabled:opacity-60"
+              className="group inline-flex items-center justify-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] font-medium text-slate-200 transition hover:border-amber-500/60 hover:bg-slate-800 hover:text-amber-300 disabled:opacity-60 md:min-w-[144px] md:gap-1.5 md:px-3 md:py-1.5 md:text-xs"
             >
               {refreshing ? (
                 <>
-                  <RefreshCw className="h-3.5 w-3.5 animate-spin text-amber-400" />
-                  <span>更新行情中...</span>
+                  <RefreshCw className="h-3 w-3 animate-spin text-amber-400 md:h-3.5 md:w-3.5" />
+                  <span className="md:hidden">更新中</span>
+                  <span className="hidden md:inline">更新行情中...</span>
                 </>
               ) : (
                 <>
-                  <span className="inline-flex items-center gap-1.5 group-hover:hidden">
+                  <span className="inline-flex items-center gap-1 md:gap-1.5 md:group-hover:hidden">
                     <Activity
-                      className={`h-3.5 w-3.5 ${isLiveConnected ? "text-emerald-400" : "text-slate-400"}`}
+                      className={`h-3 w-3 md:h-3.5 md:w-3.5 ${isLiveConnected ? "text-emerald-400" : "text-slate-400"}`}
                     />
-                    <span className="font-mono tabular-nums">
+                    <span className="md:hidden">
+                      {isLiveConnected ? "即時" : "行情"}
+                    </span>
+                    <span className="hidden font-mono tabular-nums md:inline">
                       {isLiveConnected ? "即時連線" : "模擬行情"}{" "}
                       {updatedAt || "--:--:--"}
                     </span>
                   </span>
-                  <span className="hidden items-center gap-1.5 group-hover:inline-flex">
+                  <span className="hidden items-center gap-1.5 md:group-hover:inline-flex">
                     <RefreshCw className="h-3.5 w-3.5 text-amber-400" />
                     <span>更新行情</span>
                   </span>
@@ -667,10 +671,11 @@ export function LiveMarketSection({
             <button
               type="button"
               onClick={() => setShowSettings(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-amber-500/60 hover:text-amber-300"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] font-medium text-slate-200 transition hover:border-amber-500/60 hover:text-amber-300 md:gap-1.5 md:px-3 md:py-1.5 md:text-xs"
             >
-              <Settings2 className="h-3.5 w-3.5" />
-              指標設定
+              <Settings2 className="h-3 w-3 md:h-3.5 md:w-3.5" />
+              <span className="md:hidden">設定</span>
+              <span className="hidden md:inline">指標設定</span>
             </button>
           </div>
         </div>

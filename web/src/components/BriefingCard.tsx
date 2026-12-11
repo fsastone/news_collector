@@ -14,9 +14,19 @@ const REGION_STYLES: Record<string, string> = {
   亞洲港口災害預警: "bg-rose-500/15 text-rose-300 border-rose-500/30",
 };
 
+const MOBILE_REGION_LABELS: Record<string, string> = {
+  全球經濟: "全球",
+  南美洲地區: "南美洲",
+  中東地區: "中東",
+  南亞地區: "南亞",
+  東南亞地區: "東南亞",
+  亞洲港口災害預警: "預警",
+};
+
 export function BriefingCard({ item }: BriefingCardProps) {
   const regionBadge =
     REGION_STYLES[item.region] || "bg-slate-700/60 text-slate-300 border-slate-600";
+  const mobileRegionLabel = MOBILE_REGION_LABELS[item.region] || item.region;
   const isCritical = item.importance_score >= 5;
 
   const starCount = Math.min(Math.max(item.importance_score, 1), 5);
@@ -27,26 +37,13 @@ export function BriefingCard({ item }: BriefingCardProps) {
         isCritical ? "border-l-slate-400/70 bg-slate-900/75" : "border-l-transparent bg-slate-900/40"
       }`}
     >
-      {/* 手機版專屬排版：左側「區域 / 星號」上下兩行 + 右側全寬標題 → 摘要 → 底部「來源 + 時間」 */}
+      {/* 手機版專屬排版：縮寫區域標籤 + 全寬標題（不顯示星號）→ 摘要 → 底部「來源 + 時間」 */}
       <div className="flex items-start gap-2 md:hidden">
-        <div className="flex shrink-0 flex-col items-start gap-1 pt-0.5">
-          <span
-            className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-medium leading-none ${regionBadge}`}
-          >
-            {item.region}
-          </span>
-          <span
-            className="inline-flex items-center gap-0.5 text-slate-400"
-            title={`重要性評分：${item.importance_score}/5`}
-          >
-            {Array.from({ length: starCount }).map((_, i) => (
-              <Star
-                key={i}
-                className="h-2.5 w-2.5 fill-slate-400 text-slate-400"
-              />
-            ))}
-          </span>
-        </div>
+        <span
+          className={`mt-0.5 inline-flex shrink-0 items-center rounded border px-1.5 py-0.5 text-[10px] font-medium leading-none ${regionBadge}`}
+        >
+          {mobileRegionLabel}
+        </span>
 
         <h3 className="min-w-0 flex-1 text-sm font-semibold leading-snug text-slate-100 group-hover:text-amber-200">
           <a
