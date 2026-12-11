@@ -3,6 +3,8 @@ import {
   Activity,
   BarChart2,
   CandlestickChart,
+  ChevronDown,
+  ChevronUp,
   Layers,
   Loader2,
   Pin,
@@ -502,6 +504,10 @@ function StockWatchCard({
   isDragging,
   isPinned,
   onTogglePin,
+  canMoveUp,
+  canMoveDown,
+  onMoveUp,
+  onMoveDown,
   isDragOver,
   onDragStart,
   onDragOver,
@@ -514,6 +520,10 @@ function StockWatchCard({
   onRemove: (symbol: string) => void;
   isPinned: boolean;
   onTogglePin: (symbol: string) => void;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+  onMoveUp: () => void;
+  onMoveDown: () => void;
   canDrag: boolean;
   isDragging: boolean;
   isDragOver: boolean;
@@ -597,6 +607,30 @@ function StockWatchCard({
         </div>
 
         <div className="flex shrink-0 items-center gap-0.5">
+          {!canDrag && (
+            <>
+              <button
+                type="button"
+                disabled={!canMoveUp}
+                onClick={onMoveUp}
+                title="上移"
+                aria-label="上移"
+                className="rounded-lg p-1 text-slate-400 transition hover:bg-slate-800 hover:text-white disabled:opacity-25"
+              >
+                <ChevronUp className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                disabled={!canMoveDown}
+                onClick={onMoveDown}
+                title="下移"
+                aria-label="下移"
+                className="rounded-lg p-1 text-slate-400 transition hover:bg-slate-800 hover:text-white disabled:opacity-25"
+              >
+                <ChevronDown className="h-4 w-4" />
+              </button>
+            </>
+          )}
           <button
             type="button"
             onClick={() => onTogglePin(data.symbol)}
@@ -853,6 +887,25 @@ export function StockWatchlistPage({
     });
     setDraggedSymbol(null);
     setDragOverSymbol(null);
+  }
+
+  function handleMoveStock(symbol: string, direction: "up" | "down") {
+    setWatchlist((prev) => {
+      const idx = prev.findIndex((x) => x.symbol === symbol);
+      if (idx < 0) return prev;
+      const targetIdx = direction === "up" ? idx - 1 : idx + 1;
+      if (targetIdx < 0 || targetIdx >= prev.length) return prev;
+      // 置頂群組與未置頂群組各自獨立移動，避免跨區跳動
+      if (Boolean(prev[idx].pinned) !== Boolean(prev[targetIdx].pinned)) {
+        return prev;
+      }
+      const next = [...prev];
+      const tmp = next[idx];
+      next[idx] = next[targetIdx];
+      next[targetIdx] = tmp;
+      saveWatchlist(next);
+      return next;
+    });
   }
 
   const [inputSymbol, setInputSymbol] = useState("");
@@ -1196,8 +1249,13 @@ export function StockWatchlistPage({
         </div>
       ) : (
         <div className={`grid gap-2.5 ${gridClass}`}>
-          {watchlist.map((entry) => {
+          {watchlist.map((entry, idx) => {
             const data = stockDataMap[entry.symbol];
+            const canMoveUp =
+              idx > 0 && Boolean(watchlist[idx - 1].pinned) === Boolean(entry.pinned);
+            const canMoveDown =
+              idx < watchlist.length - 1 &&
+              Boolean(watchlist[idx + 1].pinned) === Boolean(entry.pinned);
             if (!data) {
               return (
                 <div
@@ -1218,6 +1276,10 @@ export function StockWatchlistPage({
                 onRemove={handleRemoveStock}
                 isPinned={Boolean(entry.pinned)}
                 onTogglePin={handleTogglePin}
+                canMoveUp={canMoveUp}
+                canMoveDown={canMoveDown}
+                onMoveUp={() => handleMoveStock(entry.symbol, "up")}
+                onMoveDown={() => handleMoveStock(entry.symbol, "down")}
                 canDrag={canDrag}
                 isDragging={draggedSymbol === entry.symbol}
                 isDragOver={

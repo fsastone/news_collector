@@ -224,7 +224,7 @@ function IndicatorCard({
       onDrop={canDrag ? onDrop : undefined}
       onDragEnd={canDrag ? onDragEnd : undefined}
       title={canDrag ? "可拖曳卡片調整顯示順序" : undefined}
-      className={`flex flex-col justify-between rounded-xl border bg-slate-900/75 px-2.5 py-2 transition select-none ${
+      className={`flex flex-col justify-between rounded-lg border bg-slate-900/75 px-1.5 py-1.5 transition select-none sm:rounded-xl sm:px-2.5 sm:py-2 ${
         canDrag ? "cursor-grab active:cursor-grabbing" : ""
       } ${
         isDragOver
@@ -235,12 +235,23 @@ function IndicatorCard({
       }`}
     >
       <div className="flex items-center justify-between gap-1">
-        <div className="truncate text-[11px] font-semibold text-slate-100">
+        <div className="truncate text-[10px] font-semibold text-slate-100 sm:text-[11px]">
           {item.name}
         </div>
+        {/* 手機版精簡為狀態小圓點，節省空間以容納 3 欄；sm 以上顯示完整文字標籤 */}
         <span
           title={item.lastTradeTimeStr}
-          className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 text-[9px] font-medium leading-none ${getFreshnessPillClass(item.freshness)}`}
+          className={`h-1.5 w-1.5 shrink-0 rounded-full sm:hidden ${
+            item.freshness === "live"
+              ? "animate-pulse bg-emerald-400"
+              : item.freshness === "extended"
+                ? "bg-amber-400"
+                : "bg-slate-500"
+          }`}
+        />
+        <span
+          title={item.lastTradeTimeStr}
+          className={`hidden shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 text-[9px] font-medium leading-none sm:inline-flex ${getFreshnessPillClass(item.freshness)}`}
         >
           {item.freshness === "live" && (
             <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
@@ -249,21 +260,21 @@ function IndicatorCard({
         </span>
       </div>
 
-      <div className="mt-1 flex items-baseline justify-between gap-1">
+      <div className="mt-0.5 flex flex-wrap items-baseline justify-between gap-x-1 gap-y-0.5 sm:mt-1 sm:flex-nowrap">
         {item.freshness === "loading" || !Number.isFinite(item.price) ? (
           <>
-            <div className="font-mono text-sm font-bold text-slate-500">—</div>
-            <span className="shrink-0 rounded bg-slate-800/80 px-1 py-0.5 font-mono text-[10px] text-slate-500">
+            <div className="font-mono text-xs font-bold text-slate-500 sm:text-sm">—</div>
+            <span className="shrink-0 rounded bg-slate-800/80 px-1 py-0.5 font-mono text-[9px] text-slate-500 sm:text-[10px]">
               —
             </span>
           </>
         ) : (
           <>
-            <div className="truncate font-mono text-sm font-bold tracking-tight text-white tabular-nums">
+            <div className="truncate font-mono text-xs font-bold tracking-tight text-white tabular-nums sm:text-sm">
               {formatPrice(item.price)}
             </div>
             <span
-              className={`shrink-0 rounded px-1 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${toneBadge}`}
+              className={`shrink-0 rounded px-1 py-0.5 font-mono text-[9px] font-semibold tabular-nums sm:text-[10px] ${toneBadge}`}
             >
               {isUp ? "▲" : isDown ? "▼" : ""}
               {formatSignedPercent(item.changePercent)}
@@ -274,7 +285,7 @@ function IndicatorCard({
 
       <div className="mt-1">
         {item.freshness === "loading" || item.sparkline.length === 0 ? (
-          <div className="flex h-7 items-center justify-center rounded bg-slate-950/50 text-[10px] text-slate-500">
+          <div className="flex h-5 items-center justify-center rounded bg-slate-950/50 text-[9px] text-slate-500 sm:h-7 sm:text-[10px]">
             同步中…
           </div>
         ) : (
@@ -286,7 +297,7 @@ function IndicatorCard({
             prevClose={item.prevClose}
             isUp={isUp}
             isFlat={isFlat}
-            heightClass="h-7"
+            heightClass="h-5 sm:h-7"
           />
         )}
       </div>
@@ -297,6 +308,10 @@ function IndicatorCard({
 const TREEMAP_VIRTUAL_W = 1600;
 const TREEMAP_VIRTUAL_H = 470;
 const SECTOR_HEADER_H = 22;
+
+const MOBILE_TREEMAP_W = 390;
+const MOBILE_TREEMAP_H = 440;
+const MOBILE_SECTOR_HEADER_H = 15;
 
 export function LiveMarketSection({
   onSelectStockForWatchlist,
@@ -517,6 +532,35 @@ export function LiveMarketSection({
     });
   }, [sectors]);
 
+  // 手機版直向無縫 Squarified Treemap（參考 FinLab Studio：緊湊呈現整體熱力分佈，小方塊自動隱藏文字）
+  const mobileTreemapSectors = useMemo(() => {
+    if (sectors.length === 0) return [];
+    const sectorInputs = sectors.map((group) => ({
+      id: group.sector,
+      value: Math.pow(Math.max(1200, group.totalWeight), 0.42),
+      data: group,
+    }));
+    const sectorRects = computeSquarifiedTreemap(
+      sectorInputs,
+      MOBILE_TREEMAP_W,
+      MOBILE_TREEMAP_H
+    );
+
+    return sectorRects.map((sRect) => {
+      const innerH = Math.max(20, sRect.h - MOBILE_SECTOR_HEADER_H);
+      const stockInputs = sRect.data.stocks.map((st) => ({
+        id: st.code,
+        value: Math.pow(Math.max(60, st.marketCapB), 0.38),
+        data: st,
+      }));
+      const stockRects = computeSquarifiedTreemap(stockInputs, sRect.w, innerH);
+      return {
+        ...sRect,
+        stockRects,
+      };
+    });
+  }, [sectors]);
+
   function handleTileMouseEnter(
     tile: TwStockTile,
     e: React.MouseEvent<HTMLButtonElement>
@@ -660,18 +704,18 @@ export function LiveMarketSection({
           </div>
 
           {indicators.length === 0 ? (
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-10">
+            <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4 sm:gap-2 md:grid-cols-5 2xl:grid-cols-10">
               {Array.from({ length: Math.min(selectedIds.length, 10) }).map(
                 (_, i) => (
                   <div
                     key={i}
-                    className="h-24 animate-pulse rounded-xl border border-slate-800 bg-slate-900/60"
+                    className="h-20 animate-pulse rounded-lg border border-slate-800 bg-slate-900/60 sm:h-24 sm:rounded-xl"
                   />
                 )
               )}
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-10">
+            <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4 sm:gap-2 md:grid-cols-5 2xl:grid-cols-10">
               {indicators.map((ind) => (
                 <IndicatorCard
                   key={ind.id}
@@ -829,53 +873,91 @@ export function LiveMarketSection({
                 })}
               </div>
 
-              {/* 手機版：緊湊清單折疊網格 */}
-              <div className="grid grid-cols-1 gap-2 md:hidden">
-                {sectors.map((group) => (
-                  <div
-                    key={group.sector}
-                    className="overflow-hidden rounded-lg border border-slate-800 bg-slate-950"
-                  >
-                    <div className="flex items-center justify-between bg-slate-900 px-2.5 py-1 text-[11px]">
-                      <span className="font-semibold text-slate-200">
-                        {group.sector}
-                      </span>
-                      <span
-                        className={`font-mono font-semibold ${
-                          group.weightedChangePercent > 0
-                            ? "text-rose-400"
-                            : group.weightedChangePercent < 0
-                              ? "text-emerald-400"
-                              : "text-slate-400"
-                        }`}
-                      >
-                        {formatSignedPercent(group.weightedChangePercent)}
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-3 gap-px bg-slate-950">
-                      {group.stocks.map((stock) => {
-                        const color = getHeatmapTileColor(stock.changePercent);
-                        return (
-                          <button
-                            key={stock.code}
-                            type="button"
-                            onClick={() =>
-                              onSelectStockForWatchlist?.(stock.code, stock.name)
-                            }
-                            className={`flex flex-col items-center justify-center px-1 py-2 text-center ${color.bg} ${color.text}`}
+              {/* 手機版：參考 FinLab Studio 直向緊湊 Squarified Treemap（純熱力展示，關閉點擊跳轉避免誤觸） */}
+              <div className="relative h-[440px] w-full overflow-hidden rounded-lg border border-slate-950 bg-slate-950 md:hidden">
+                {mobileTreemapSectors.map((sRect) => {
+                  const secUp = sRect.data.weightedChangePercent > 0.005;
+                  const secDown = sRect.data.weightedChangePercent < -0.005;
+                  const showSecPct = sRect.w >= 76;
+                  return (
+                    <div
+                      key={sRect.id}
+                      style={{
+                        left: `${sRect.leftPct}%`,
+                        top: `${sRect.topPct}%`,
+                        width: `${sRect.widthPct}%`,
+                        height: `${sRect.heightPct}%`,
+                      }}
+                      className="absolute flex flex-col overflow-hidden border border-slate-950 bg-slate-950"
+                    >
+                      <div className="flex h-[15px] shrink-0 items-center justify-between gap-1 bg-slate-900 px-1 text-[9px] leading-none">
+                        <span className="truncate font-semibold text-slate-200">
+                          {sRect.data.sector}
+                        </span>
+                        {showSecPct && (
+                          <span
+                            className={`shrink-0 font-mono font-semibold tabular-nums ${
+                              secUp
+                                ? "text-rose-400"
+                                : secDown
+                                  ? "text-emerald-400"
+                                  : "text-slate-400"
+                            }`}
                           >
-                            <span className="w-full truncate text-[11px] font-bold">
-                              {stock.name}
-                            </span>
-                            <span className="font-mono text-[10px]">
-                              {formatSignedPercent(stock.changePercent)}
-                            </span>
-                          </button>
-                        );
-                      })}
+                            {formatSignedPercent(sRect.data.weightedChangePercent)}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="relative flex-1 bg-slate-950">
+                        {sRect.stockRects.map((stRect) => {
+                          const stock = stRect.data;
+                          const color = getHeatmapTileColor(stock.changePercent);
+                          const showName = stRect.w >= 34 && stRect.h >= 20;
+                          const showPct = stRect.w >= 44 && stRect.h >= 34;
+                          const minSide = Math.min(stRect.w, stRect.h);
+                          const nameFontPx = Math.max(
+                            8,
+                            Math.min(18, Math.round(minSide * 0.22))
+                          );
+                          const pctFontPx = Math.max(
+                            7,
+                            Math.min(12, Math.round(nameFontPx * 0.72))
+                          );
+                          return (
+                            <div
+                              key={stock.code}
+                              style={{
+                                left: `${stRect.leftPct}%`,
+                                top: `${stRect.topPct}%`,
+                                width: `${stRect.widthPct}%`,
+                                height: `${stRect.heightPct}%`,
+                              }}
+                              className={`absolute flex flex-col items-center justify-center overflow-hidden border-r border-b border-slate-950/90 px-0.5 text-center ${color.bg} ${color.text}`}
+                            >
+                              {showName && (
+                                <span
+                                  style={{ fontSize: `${nameFontPx}px` }}
+                                  className="w-full truncate font-bold leading-tight"
+                                >
+                                  {stock.name}
+                                </span>
+                              )}
+                              {showPct && (
+                                <span
+                                  style={{ fontSize: `${pctFontPx}px` }}
+                                  className="w-full truncate font-mono font-semibold leading-tight tabular-nums opacity-95"
+                                >
+                                  {formatSignedPercent(stock.changePercent)}
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </>
           )}
