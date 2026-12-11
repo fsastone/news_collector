@@ -8,7 +8,6 @@ import {
   ChevronRight,
   ChevronUp,
   Clock,
-  ExternalLink,
   Loader2,
   Newspaper,
   Radio,
@@ -18,10 +17,9 @@ import {
 } from "lucide-react";
 import { BriefingCard } from "../components/BriefingCard";
 import { LiveMarketSection } from "../components/LiveMarketSection";
+import { getCurrentUserIdToken } from "../lib/firebase";
+import { marketProxyUrl } from "../lib/marketData";
 import type { DailyBriefing, RssDiagnosticsReport } from "../types";
-
-const DAILY_WORKFLOW_URL =
-  "https://github.com/fsastone/news_collector/actions/workflows/daily_run.yml";
 
 const WEEKDAY_LABELS = ["日", "一", "二", "三", "四", "五", "六"];
 
@@ -242,7 +240,10 @@ export function DashboardPage({
   rssDiagnostics = null,
   onLocalPipelineFinished,
 }: DashboardPageProps) {
-  const [reloadingBriefings, setReloadingBriefings] = useState(false);
+  const [cloudRunPhase, setCloudRunPhase] = useState<
+    "idle" | "triggering" | "queued" | "running"
+  >("idle");
+  const pollTimerRef = useRef<number | null>(null);
   const [runningMode, setRunningMode] = useState<
     "full" | "fetch_only" | "ai_only" | null
   >(null);
@@ -255,6 +256,118 @@ export function DashboardPage({
   const [showLogs, setShowLogs] = useState(false);
   const [diagFilter, setDiagFilter] = useState<"all" | "error" | "empty">("all");
   const [diagExpanded, setDiagExpanded] = useState(true);
+
+  useEffect(() => {
+    return () => {
+      if (pollTimerRef.current) window.clearInterval(pollTimerRef.current);
+    };
+  }, []);
+
+  async function handleTriggerCloudBriefing() {
+    if (cloudRunPhase !== "idle") return;
+    setRunMessage(null);
+    setCloudRunPhase("triggering");
+
+    try {
+      const idToken = await getCurrentUserIdToken();
+      if (!idToken) {
+        setCloudRunPhase("idle");
+        setRunMessage({
+          type: "error",
+          text: "請先登入 Google 帳號後再執行雲端更新。",
+        });
+        return;
+      }
+
+      const triggerTimeMs = Date.now();
+      const res = await fetch(marketProxyUrl("/api/trigger-briefing"), {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+          "Content-Type": "application/json",
+        },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) {
+        setCloudRunPhase("idle");
+        setRunMessage({
+          type: "error",
+          text:
+            data?.error ||
+            "觸發失敗：請確認 Cloudflare Worker 已更新最新版程式碼並設定 GITHUB_DISPATCH_TOKEN / FIREBASE_API_KEY / OWNER_EMAIL。",
+        });
+        return;
+      }
+
+      setCloudRunPhase("queued");
+      setRunMessage({
+        type: "ok",
+        text: "已啟動雲端 RSS 抓取與 AI 精選任務，完成後將自動更新日報（通常約 1 分鐘）…",
+      });
+
+      // 每 5 秒輪詢雲端執行進度，完成後自動重抓 Firestore 日報
+      let attempts = 0;
+      const maxAttempts = 48; // 最多等待 4 分鐘
+      if (pollTimerRef.current) window.clearInterval(pollTimerRef.current);
+      pollTimerRef.current = window.setInterval(() => {
+        attempts += 1;
+        void (async () => {
+          try {
+            const freshToken = await getCurrentUserIdToken();
+            if (!freshToken) return;
+            const stRes = await fetch(marketProxyUrl("/api/briefing-status"), {
+              headers: { Authorization: `Bearer ${freshToken}` },
+            });
+            if (!stRes.ok) return;
+            const stJson = await stRes.json();
+            const run = stJson?.run;
+            if (!run) return;
+            const runCreatedMs = Date.parse(run.created_at || "");
+            if (Number.isFinite(runCreatedMs) && runCreatedMs < triggerTimeMs - 15_000) {
+              // 尚未出現新觸發的 run，繼續等待
+              if (attempts >= maxAttempts) {
+                if (pollTimerRef.current) window.clearInterval(pollTimerRef.current);
+                setCloudRunPhase("idle");
+              }
+              return;
+            }
+
+            if (run.status === "in_progress") {
+              setCloudRunPhase("running");
+            } else if (run.status === "completed") {
+              if (pollTimerRef.current) window.clearInterval(pollTimerRef.current);
+              setCloudRunPhase("idle");
+              if (run.conclusion === "success") {
+                await onRefreshBriefings?.();
+                setRunMessage({
+                  type: "ok",
+                  text: "AI 精選日報已更新完成！",
+                });
+              } else {
+                setRunMessage({
+                  type: "error",
+                  text: `雲端任務結束但狀態為 ${run.conclusion || "異常"}，請稍後再試或檢查 GitHub Actions 日誌。`,
+                });
+              }
+            }
+          } catch {
+            // ignore transient polling error
+          }
+          if (attempts >= maxAttempts) {
+            if (pollTimerRef.current) window.clearInterval(pollTimerRef.current);
+            setCloudRunPhase("idle");
+            await onRefreshBriefings?.();
+          }
+        })();
+      }, 5000);
+    } catch (err) {
+      setCloudRunPhase("idle");
+      setRunMessage({
+        type: "error",
+        text: `觸發雲端更新失敗：${err instanceof Error ? err.message : String(err)}`,
+      });
+    }
+  }
 
   const recentRssMinutes = useMemo(() => {
     if (!rssDiagnostics?.generated_at) return null;
@@ -469,42 +582,28 @@ export function DashboardPage({
               </>
             )}
 
-            {/* 正式站（Firebase Hosting）：保留手動更新 AI 日報按鈕（開啟 GitHub Actions 一鍵執行）與重新載入按鈕 */}
+            {/* 正式站（Firebase Hosting）：網頁內直接觸發雲端 RSS + AI 精選（透過 Cloudflare Worker 驗證觸發，完成自動更新） */}
             {!isLocalDevTestMode && (
-              <>
-                <a
-                  href={DAILY_WORKFLOW_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title="開啟 GitHub Actions 手動觸發最新 RSS 抓取與 AI 精選日報"
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/50 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-300 transition hover:bg-amber-500/25"
-                >
+              <button
+                type="button"
+                disabled={cloudRunPhase !== "idle"}
+                onClick={() => void handleTriggerCloudBriefing()}
+                title="直接觸發雲端抓取最新新聞並執行 AI 精選（同日第二次起自動採用 1/3 增量模式並去重）"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/50 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-300 transition hover:bg-amber-500/25 disabled:cursor-wait disabled:opacity-70"
+              >
+                {cloudRunPhase !== "idle" ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
                   <Sparkles className="h-3.5 w-3.5" />
-                  手動更新 AI 日報
-                  <ExternalLink className="h-3 w-3 opacity-75" />
-                </a>
-                {onRefreshBriefings && (
-                  <button
-                    type="button"
-                    disabled={reloadingBriefings}
-                    onClick={() => {
-                      setReloadingBriefings(true);
-                      void onRefreshBriefings().finally(() =>
-                        setReloadingBriefings(false)
-                      );
-                    }}
-                    title="從雲端重新載入最新日報"
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-800 disabled:opacity-50"
-                  >
-                    <RefreshCw
-                      className={`h-3.5 w-3.5 ${
-                        reloadingBriefings ? "animate-spin text-amber-400" : ""
-                      }`}
-                    />
-                    重新載入
-                  </button>
                 )}
-              </>
+                {cloudRunPhase === "triggering"
+                  ? "啟動雲端任務中…"
+                  : cloudRunPhase === "queued"
+                    ? "雲端排隊中…"
+                    : cloudRunPhase === "running"
+                      ? "抓取並 AI 精選中…"
+                      : "手動更新 AI 日報"}
+              </button>
             )}
 
             {currentBriefing && (

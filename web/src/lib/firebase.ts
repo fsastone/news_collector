@@ -82,6 +82,11 @@ export async function logoutUser(): Promise<void> {
   await signOut(auth);
 }
 
+export async function getCurrentUserIdToken(): Promise<string | null> {
+  if (!auth?.currentUser) return null;
+  return auth.currentUser.getIdToken();
+}
+
 // --- Demo In-Memory Store (for local preview without Firebase credentials) ---
 let demoConfig: ActiveConfig = { ...MOCK_ACTIVE_CONFIG };
 let demoProfiles: PromptProfile[] = MOCK_PROFILES.map((p) => ({
