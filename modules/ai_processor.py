@@ -2,9 +2,35 @@ from google import genai
 from google.genai import types
 import json
 import os
+import random
 import time
 from datetime import datetime, timezone, timedelta
 from config.settings import GEMINI_API_KEY, MODEL_NAME
+
+# 針對暫時性尖峰錯誤（503 / 429 / 500）依觸發來源分流重試等待秒數
+RETRY_DELAYS_BY_SOURCE = {
+    "scheduled": [30, 120, 240, 360],  # 排程無人等待：最多重試 4 次，總計約 12.5 分鐘撐過尖峰
+    "manual": [8],                     # 手動有人等待：僅快速重試 1 次，避免畫面卡住乾等
+}
+
+
+def _is_retryable_gemini_error(err: Exception) -> bool:
+    """判斷是否為 Gemini 暫時性算力尖峰或限流錯誤（503 / 429 / 500 / timeout）。"""
+    msg = f"{type(err).__name__}: {err}".lower()
+    retry_keywords = (
+        "503",
+        "unavailable",
+        "high demand",
+        "overloaded",
+        "429",
+        "resource_exhausted",
+        "rate limit",
+        "500",
+        "internal",
+        "deadline_exceeded",
+        "timed out",
+    )
+    return any(k in msg for k in retry_keywords)
 
 # 定義你希望的地區排序 (Python 負責排序，比 AI 穩)
 REGION_ORDER = [
@@ -62,11 +88,18 @@ except ImportError:
     DEFAULT_SYSTEM_INSTRUCTION = _PUBLIC_SAMPLE_SYSTEM_INSTRUCTION
 
 
-def generate_news_report_data(raw_news, system_instruction=None, model_name=None, region_order=None):
+def generate_news_report_data(
+    raw_news,
+    system_instruction=None,
+    model_name=None,
+    region_order=None,
+    trigger_source="manual",
+):
     """
     核心函數：呼叫 Gemini API 進行篩選與翻譯。
     回傳的是結構化的 List[Dict]，不是純文字。
     支援從 Firestore 動態傳入 system_instruction / model_name / region_order。
+    trigger_source: "scheduled"（排程長退避重試）或 "manual"（手動快速重試 1 次）。
     """
     if not raw_news:
         print("⚠️ 無新聞資料可處理")
@@ -75,12 +108,16 @@ def generate_news_report_data(raw_news, system_instruction=None, model_name=None
     active_instruction = system_instruction or DEFAULT_SYSTEM_INSTRUCTION
     active_model = model_name or MODEL_NAME
     active_regions = region_order or REGION_ORDER
+    retry_delays = RETRY_DELAYS_BY_SOURCE.get(trigger_source, RETRY_DELAYS_BY_SOURCE["manual"])
 
     # 1. 準備資料
     simplified_news = clean_news_data_for_prompt(raw_news)
     news_text_block = json.dumps(simplified_news, ensure_ascii=False, indent=1)
     
-    print(f"🤖 正在呼叫 Gemini ({active_model})... 資料量: {len(raw_news)} 則")
+    print(
+        f"🤖 正在呼叫 Gemini ({active_model})... 資料量: {len(raw_news)} 則"
+        f"（觸發來源: {trigger_source}，遇 503/429 最多重試 {len(retry_delays)} 次）"
+    )
 
     # 2. 定義輸出 Schema (強制 Gemini 遵守格式)
     region_schema = {"type": "STRING"}
@@ -117,25 +154,47 @@ def generate_news_report_data(raw_news, system_instruction=None, model_name=None
             response_schema=response_schema,
         )
 
-        # 發送請求（使用 v1beta 以支援 gemini-3-flash-preview；若遇 404 自動備援 gemini-3.8-flash）
-        try:
-            response = client.models.generate_content(
-                model=active_model,
-                contents=user_prompt,
-                config=gen_config,
-            )
-        except Exception as model_err:
-            if "404" in str(model_err) and active_model != "gemini-3.8-flash":
-                print(
-                    f"⚠️ 模型 {active_model} 不可用 (404)，自動改用 gemini-3.8-flash 重試..."
-                )
+        # 發送請求（使用 v1beta 以支援 gemini-3-flash-preview；
+        # 遇 404 自動備援 gemini-3.8-flash；遇 503/429 依觸發來源執行退避重試，不降級模型精度）
+        current_model = active_model
+        response = None
+        max_attempts = len(retry_delays) + 1
+
+        for attempt in range(1, max_attempts + 1):
+            try:
                 response = client.models.generate_content(
-                    model="gemini-3.8-flash",
+                    model=current_model,
                     contents=user_prompt,
                     config=gen_config,
                 )
-            else:
+                break
+            except Exception as model_err:
+                if "404" in str(model_err) and current_model != "gemini-3.8-flash":
+                    print(
+                        f"⚠️ 模型 {current_model} 不可用 (404)，自動改用 gemini-3.8-flash 重試..."
+                    )
+                    current_model = "gemini-3.8-flash"
+                    response = client.models.generate_content(
+                        model=current_model,
+                        contents=user_prompt,
+                        config=gen_config,
+                    )
+                    break
+
+                if _is_retryable_gemini_error(model_err) and attempt < max_attempts:
+                    base_wait = retry_delays[attempt - 1]
+                    jitter_wait = round(base_wait * random.uniform(0.9, 1.15), 1)
+                    print(
+                        f"⏳ Gemini 暫時尖峰擁塞（第 {attempt}/{max_attempts} 次嘗試失敗: "
+                        f"{type(model_err).__name__}），等待 {jitter_wait} 秒後原地重試（不重抓 RSS）..."
+                    )
+                    time.sleep(jitter_wait)
+                    continue
                 raise
+
+        if response is None:
+            print("❌ AI 處理發生錯誤: 未取得任何回應")
+            return []
         
         # 解析回傳的 JSON（防呆去除可能出現的 Markdown code fence）
         raw_text = (response.text or "").strip()
