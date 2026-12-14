@@ -79,7 +79,7 @@ export function App() {
     return unsub;
   }, []);
 
-  const loadAllData = useCallback(async () => {
+  const loadAllData = useCallback(async (options?: { selectLatest?: boolean }) => {
     if (isFirebaseConfigured && !user) {
       setLoadingData(false);
       return;
@@ -121,11 +121,23 @@ export function App() {
       setProfiles(profs);
       setSources(srcs);
 
-      const urlDate = new URLSearchParams(window.location.search).get("date");
-      if (urlDate && mergedBriefings.some((b) => b.date === urlDate)) {
-        setSelectedDate(urlDate);
-      } else if (mergedBriefings.length > 0 && !selectedDate) {
-        setSelectedDate(mergedBriefings[0].date);
+      const todayTw = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Taipei",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(new Date());
+
+      if (options?.selectLatest && mergedBriefings.length > 0) {
+        const todayItem = mergedBriefings.find((b) => b.date === todayTw);
+        setSelectedDate(todayItem ? todayItem.date : mergedBriefings[0].date);
+      } else {
+        const urlDate = new URLSearchParams(window.location.search).get("date");
+        if (urlDate && mergedBriefings.some((b) => b.date === urlDate)) {
+          setSelectedDate(urlDate);
+        } else if (mergedBriefings.length > 0) {
+          setSelectedDate((prev) => prev || mergedBriefings[0].date);
+        }
       }
     } catch (err) {
       setAuthError(
@@ -136,7 +148,7 @@ export function App() {
     } finally {
       setLoadingData(false);
     }
-  }, [user, selectedDate]);
+  }, [user]);
 
   useEffect(() => {
     if (authReady) {

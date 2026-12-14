@@ -142,7 +142,11 @@ async function verifyFirebaseOwner(request, env) {
   return { ok: true, email };
 }
 
-async function dispatchDailyBriefingWorkflow(env, action = "full") {
+async function dispatchDailyBriefingWorkflow(
+  env,
+  action = "full",
+  options = {}
+) {
   const token = env?.GITHUB_DISPATCH_TOKEN;
   if (!token) {
     return {
@@ -152,6 +156,8 @@ async function dispatchDailyBriefingWorkflow(env, action = "full") {
     };
   }
   const repo = (env?.GITHUB_REPO || "fsastone/news_collector").trim();
+  const triggerSource = options.triggerSource === "scheduled" ? "scheduled" : "manual";
+  const skipIfExists = Boolean(options.skipIfExists);
   const res = await fetch(
     `https://api.github.com/repos/${repo}/actions/workflows/daily_run.yml/dispatches`,
     {
@@ -165,7 +171,11 @@ async function dispatchDailyBriefingWorkflow(env, action = "full") {
       },
       body: JSON.stringify({
         ref: "main",
-        inputs: { action },
+        inputs: {
+          action,
+          trigger_source: triggerSource,
+          skip_if_exists: skipIfExists ? "true" : "false",
+        },
       }),
     }
   );
@@ -223,9 +233,17 @@ async function fetchLatestBriefingRunStatus(env) {
 }
 
 export default {
-  // Cloudflare Cron Trigger（例如 55 22 * * 0-4 = 台灣週一~五 06:55），準時觸發 GitHub Actions
+  // Cloudflare Cron Trigger：
+  // - 主排程（例如 55 22 * * 0-4 = 台灣週一~五 06:55）
+  // - 補跑防線（例如 30 23 * * 0-4 = 台灣週一~五 07:30）
+  // 兩者均帶 triggerSource="scheduled"（啟用長退避重試）與 skipIfExists=true（今日已有日報直接略過，0 Token 消耗）
   async scheduled(_event, env, ctx) {
-    ctx.waitUntil(dispatchDailyBriefingWorkflow(env, "full"));
+    ctx.waitUntil(
+      dispatchDailyBriefingWorkflow(env, "full", {
+        triggerSource: "scheduled",
+        skipIfExists: true,
+      })
+    );
   },
 
   async fetch(request, env) {
@@ -240,13 +258,16 @@ export default {
 
     const reqUrl = new URL(request.url);
 
-    // 1. 網頁內直接觸發 AI 日報更新（不跳轉 GitHub）
+    // 1. 網頁內直接觸發 AI 日報更新（不跳轉 GitHub；帶入 manual 快速重試、不略過今日）
     if (reqUrl.pathname === "/api/trigger-briefing" && request.method === "POST") {
       const auth = await verifyFirebaseOwner(request, env);
       if (!auth.ok) {
         return jsonResponse({ ok: false, error: auth.error }, auth.status, allowedOrigin);
       }
-      const dispatched = await dispatchDailyBriefingWorkflow(env, "full");
+      const dispatched = await dispatchDailyBriefingWorkflow(env, "full", {
+        triggerSource: "manual",
+        skipIfExists: false,
+      });
       if (!dispatched.ok) {
         return jsonResponse(
           { ok: false, error: dispatched.error },

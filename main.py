@@ -222,6 +222,17 @@ def main():
     parser.add_argument("--sync-defaults", action="store_true", help="將預設 Prompt 與 RSS 來源初始化同步至 Firestore")
     parser.add_argument("--force-sync", action="store_true", help="強制覆寫 Firestore 上的預設 Prompt 與 RSS 來源")
     parser.add_argument("--full-quota", action="store_true", help="即使當日已有日報，仍強制以 100% 來源配額抓取")
+    parser.add_argument(
+        "--trigger-source",
+        choices=["scheduled", "manual"],
+        default="manual",
+        help="觸發來源：scheduled（排程長退避重試）或 manual（手動快速重試）",
+    )
+    parser.add_argument(
+        "--skip-if-exists",
+        action="store_true",
+        help="補跑防線模式：若今日已有精選日報則直接略過不執行（0 Token 消耗）",
+    )
     args = parser.parse_args()
 
     storage = StorageClient(data_dir=DATA_DIR)
@@ -247,6 +258,13 @@ def main():
     existing_briefing_items: List[Dict[str, Any]] = (
         existing_briefing.get("items", []) if isinstance(existing_briefing, dict) else []
     )
+    if args.skip_if_exists and existing_briefing_items:
+        print(
+            f"⏭️ 補跑防線：今日 ({current_date_str}) 已有 {len(existing_briefing_items)} 則精選日報，"
+            "略過本次排程執行（無需重複抓取 RSS 或消耗 Gemini Token）。"
+        )
+        return
+
     existing_raw_doc = storage.load_raw_articles(current_date_str)
     existing_raw_articles: List[Dict[str, Any]] = (
         existing_raw_doc.get("articles", []) if isinstance(existing_raw_doc, dict) else []
@@ -332,12 +350,13 @@ def main():
             print("❌ 沒有新聞資料可處理！")
             return
 
-        # 1. 呼叫 AI 進行過濾與翻譯 (動態帶入 Firestore 的 Prompt / Model / Regions)
+        # 1. 呼叫 AI 進行過濾與翻譯 (動態帶入 Firestore 的 Prompt / Model / Regions 與觸發來源重試策略)
         processed_data = generate_news_report_data(
             raw_news,
             system_instruction=active_profile.get("system_instruction"),
             model_name=active_profile.get("model_name") or active_config.get("model_name"),
             region_order=active_profile.get("region_order"),
+            trigger_source=args.trigger_source,
         )
         
         if processed_data:

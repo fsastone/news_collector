@@ -222,7 +222,7 @@ interface DashboardPageProps {
   selectedDate: string;
   onSelectDate: (date: string) => void;
   onSelectStockForWatchlist?: (code: string, name: string) => void;
-  onRefreshBriefings?: () => Promise<void>;
+  onRefreshBriefings?: (options?: { selectLatest?: boolean }) => Promise<void>;
   isLocalDevTestMode?: boolean;
   rssDiagnostics?: RssDiagnosticsReport | null;
   onLocalPipelineFinished?: (
@@ -339,15 +339,15 @@ export function DashboardPage({
               if (pollTimerRef.current) window.clearInterval(pollTimerRef.current);
               setCloudRunPhase("idle");
               if (run.conclusion === "success") {
-                await onRefreshBriefings?.();
+                await onRefreshBriefings?.({ selectLatest: true });
                 setRunMessage({
                   type: "ok",
-                  text: "AI 精選日報已更新完成！",
+                  text: "AI 精選日報已更新完成，已自動切換至今日日報！",
                 });
               } else {
                 setRunMessage({
                   type: "error",
-                  text: `雲端任務結束但狀態為 ${run.conclusion || "異常"}，請稍後再試或檢查 GitHub Actions 日誌。`,
+                  text: `雲端任務結束但狀態為 ${run.conclusion || "異常"}（可能是 Gemini 尖峰 503 擁塞），請 1～2 分鐘後再試。`,
                 });
               }
             }
@@ -357,7 +357,7 @@ export function DashboardPage({
           if (attempts >= maxAttempts) {
             if (pollTimerRef.current) window.clearInterval(pollTimerRef.current);
             setCloudRunPhase("idle");
-            await onRefreshBriefings?.();
+            await onRefreshBriefings?.({ selectLatest: true });
           }
         })();
       }, 5000);
