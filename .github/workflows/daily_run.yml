@@ -1,12 +1,9 @@
 name: Daily News Bot
+run-name: "Daily News Bot [${{ inputs.trigger_source || 'manual' }}]${{ inputs.action == 'sync-defaults' && ' (sync-defaults)' || '' }}"
 
-# 平日台灣時間早上 06:52 自動執行（週日到週四 UTC 22:52，避開全球整點 :00 排程尖峰塞車），亦支援手動觸發
+# 由 Cloudflare Worker Cron Triggers（平日 06:55 主排程 + 07:30 補跑防線）或網頁手動按鈕透過 workflow_dispatch 觸發
+# （已移除 GitHub Actions 內建 schedule，避免免費版排程大幅延遲）
 on:
-  schedule:
-    # 台灣時間 06:52 = 前一天 UTC 22:52（週日~週四 UTC 22:52 = 台灣週一~週五 06:52）
-    - cron: '52 22 * * 0-4'
-
-  # 允許在 GitHub Actions 網頁手動觸發或由 Cloudflare Worker 呼叫
   workflow_dispatch:
     inputs:
       action:
@@ -18,7 +15,7 @@ on:
           - full
           - sync-defaults
       trigger_source:
-        description: "觸發來源（manual = 手動短重試；scheduled = 排程長退避重試）"
+        description: "觸發來源（manual = 手動短重試；scheduled = Cloudflare 排程長退避重試）"
         required: false
         default: "manual"
         type: choice
@@ -55,25 +52,16 @@ jobs:
           # Telegram 通知永久維持關閉（綜合情報平台以固定網址存取為主）
           ENABLE_TELEGRAM_NOTIFICATIONS: "false"
           ACTION_MODE: ${{ inputs.action || 'full' }}
-          EVENT_NAME: ${{ github.event_name }}
-          INPUT_TRIGGER_SOURCE: ${{ inputs.trigger_source || 'manual' }}
-          INPUT_SKIP_IF_EXISTS: ${{ inputs.skip_if_exists || 'false' }}
+          TRIGGER_SOURCE: ${{ inputs.trigger_source || 'manual' }}
+          SKIP_IF_EXISTS: ${{ inputs.skip_if_exists || 'false' }}
         run: |
           if [ "$ACTION_MODE" = "sync-defaults" ]; then
             python main.py --sync-defaults
           else
-            if [ "$EVENT_NAME" = "schedule" ]; then
-              TRIGGER_SOURCE="scheduled"
-              SKIP_IF_EXISTS="true"
-            else
-              TRIGGER_SOURCE="$INPUT_TRIGGER_SOURCE"
-              SKIP_IF_EXISTS="$INPUT_SKIP_IF_EXISTS"
-            fi
-
             EXTRA_FLAGS="--trigger-source $TRIGGER_SOURCE"
             if [ "$SKIP_IF_EXISTS" = "true" ]; then
               EXTRA_FLAGS="$EXTRA_FLAGS --skip-if-exists"
             fi
-            echo "🧭 執行參數: event=$EVENT_NAME, trigger_source=$TRIGGER_SOURCE, skip_if_exists=$SKIP_IF_EXISTS"
+            echo "🧭 執行參數: trigger_source=$TRIGGER_SOURCE, skip_if_exists=$SKIP_IF_EXISTS"
             python main.py --mode full $EXTRA_FLAGS
           fi
