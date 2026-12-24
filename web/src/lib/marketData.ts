@@ -587,6 +587,17 @@ const STALE_GRACE_TTL_MS = 30 * 60_000; // 30 分鐘內斷線暫用既有真實�
 const STALE_INDICATORS_KEY = "news_collector_last_valid_indicators_v1";
 const STALE_HEATMAP_KEY = "news_collector_last_valid_heatmap_v1";
 
+type HeatmapDataSource = "mis" | "openapi" | "mock";
+
+function getTaiwanDateKey(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Taipei",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
 /**
  * 判斷目前是否為台股開盤時段（台灣時間週一～週五 08:55 ~ 13:35）
  */
@@ -605,6 +616,27 @@ export function isTaiwanStockMarketOpenNow(): boolean {
   const mm = Number(parts.find((p) => p.type === "minute")?.value ?? "0");
   const totalMin = hh * 60 + mm;
   return totalMin >= 8 * 60 + 55 && totalMin <= 13 * 60 + 35;
+}
+
+/**
+ * 判斷目前是否處於「台股開盤～盤後總表尚未結算」時段（台灣時間週一～週五 08:55 ~ 14:40）。
+ * 此區間內 TWSE OpenAPI STOCK_DAY_ALL 仍為前一交易日收盤價，嚴禁作為盤中備援。
+ */
+function isTaiwanIntradayOrPreSettlementNow(): boolean {
+  const now = new Date();
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Taipei",
+    weekday: "short",
+    hour12: false,
+    hour: "2-digit",
+    minute: "2-digit",
+  }).formatToParts(now);
+  const wd = parts.find((p) => p.type === "weekday")?.value ?? "";
+  if (wd === "Sat" || wd === "Sun") return false;
+  const hh = Number(parts.find((p) => p.type === "hour")?.value ?? "0");
+  const mm = Number(parts.find((p) => p.type === "minute")?.value ?? "0");
+  const totalMin = hh * 60 + mm;
+  return totalMin >= 8 * 60 + 55 && totalMin <= 14 * 60 + 40;
 }
 
 function sleepMs(ms: number): Promise<void> {
@@ -643,7 +675,7 @@ function saveStaleIndicator(item: MarketIndicator): void {
   }
 }
 
-function loadStaleHeatmap(): {
+function loadStaleHeatmap(requireTodayMis = false): {
   sectors: TwSectorGroup[];
   heatmapLive: boolean;
   heatmapSourceLabel: string;
@@ -654,23 +686,31 @@ function loadStaleHeatmap(): {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as {
       ts: number;
+      dateKey?: string;
+      source?: HeatmapDataSource;
       sectors: TwSectorGroup[];
       heatmapSourceLabel: string;
       updatedAt: string;
     };
     if (
-      parsed &&
-      Array.isArray(parsed.sectors) &&
-      parsed.sectors.length > 0 &&
-      Date.now() - parsed.ts <= STALE_GRACE_TTL_MS
+      !parsed ||
+      !Array.isArray(parsed.sectors) ||
+      parsed.sectors.length === 0 ||
+      Date.now() - parsed.ts > STALE_GRACE_TTL_MS
     ) {
-      return {
-        sectors: parsed.sectors,
-        heatmapLive: true,
-        heatmapSourceLabel: parsed.heatmapSourceLabel || "稍早即時行情",
-        updatedAt: parsed.updatedAt || "",
-      };
+      return null;
     }
+    if (requireTodayMis) {
+      if (parsed.dateKey !== getTaiwanDateKey() || parsed.source !== "mis") {
+        return null;
+      }
+    }
+    return {
+      sectors: parsed.sectors,
+      heatmapLive: true,
+      heatmapSourceLabel: parsed.heatmapSourceLabel || "稍早即時行情",
+      updatedAt: parsed.updatedAt || "",
+    };
   } catch {
     // ignore
   }
@@ -680,12 +720,20 @@ function loadStaleHeatmap(): {
 function saveStaleHeatmap(
   sectors: TwSectorGroup[],
   heatmapSourceLabel: string,
-  updatedAt: string
+  updatedAt: string,
+  source: HeatmapDataSource
 ): void {
   try {
     localStorage.setItem(
       STALE_HEATMAP_KEY,
-      JSON.stringify({ ts: Date.now(), sectors, heatmapSourceLabel, updatedAt })
+      JSON.stringify({
+        ts: Date.now(),
+        dateKey: getTaiwanDateKey(),
+        source,
+        sectors,
+        heatmapSourceLabel,
+        updatedAt,
+      })
     );
   } catch {
     // ignore
@@ -1086,6 +1134,8 @@ interface CachedIndicators {
 
 interface CachedHeatmap {
   ts: number;
+  dateKey: string;
+  source: HeatmapDataSource;
   sectors: TwSectorGroup[];
   heatmapLive: boolean;
   heatmapSourceLabel: string;
@@ -1318,35 +1368,58 @@ function buildFallbackTiles(sharesMap: Record<string, number>): TwStockTile[] {
   });
 }
 
+async function fetchTwseMisBatch(
+  batchSeeds: typeof TW_STOCK_SEEDS
+): Promise<Array<Record<string, string>>> {
+  const exCh = batchSeeds
+    .map((s) => `${s.market === "otc" ? "otc" : "tse"}_${s.code}.tw`)
+    .join("|");
+  const url = twseMisUrl(
+    `/stock/api/getStockInfo.jsp?ex_ch=${encodeURIComponent(exCh)}&json=1&delay=0`
+  );
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(7000) });
+      if (res.ok) {
+        const data = await res.json();
+        const rows: Array<Record<string, string>> = data?.msgArray ?? [];
+        if (rows.length > 0) return rows;
+      }
+    } catch {
+      // retry once below
+    }
+    if (attempt === 0) {
+      await sleepMs(500);
+    }
+  }
+  return [];
+}
+
 async function fetchTwseMisQuotes(
   sharesMap: Record<string, number>
 ): Promise<{
   tiles: TwStockTile[];
   live: boolean;
   label: string;
+  source: HeatmapDataSource;
 } | null> {
-  const exCh = TW_STOCK_SEEDS.map(
-    (s) => `${s.market === "otc" ? "otc" : "tse"}_${s.code}.tw`
-  ).join("|");
+  const MIS_BATCH_SIZE = 25;
   try {
-    const res = await fetch(
-      twseMisUrl(
-        `/stock/api/getStockInfo.jsp?ex_ch=${encodeURIComponent(exCh)}&json=1&delay=0`
-      ),
-      { signal: AbortSignal.timeout(7000) }
-    );
-    if (!res.ok) return null;
-    const data = await res.json();
-    const rows: Array<Record<string, string>> = data?.msgArray ?? [];
-    if (rows.length === 0) return null;
-
     const byCode = new Map<string, Record<string, string>>();
-    for (const row of rows) {
-      if (row.c) byCode.set(row.c, row);
+    for (let i = 0; i < TW_STOCK_SEEDS.length; i += MIS_BATCH_SIZE) {
+      if (i > 0) {
+        await sleepMs(180); // 禮貌間隔避免觸發證交所 MIS 瞬時連線頻率限制
+      }
+      const chunk = TW_STOCK_SEEDS.slice(i, i + MIS_BATCH_SIZE);
+      const rows = await fetchTwseMisBatch(chunk);
+      for (const row of rows) {
+        if (row.c) byCode.set(row.c, row);
+      }
     }
+    if (byCode.size === 0) return null;
 
     const prevLiveByCode = new Map<string, number>();
-    if (heatmapMemCache) {
+    if (heatmapMemCache && heatmapMemCache.dateKey === getTaiwanDateKey()) {
       for (const sec of heatmapMemCache.sectors) {
         for (const st of sec.stocks) {
           if (st.isLive && Number.isFinite(st.price) && st.price > 0) {
@@ -1429,7 +1502,7 @@ async function fetchTwseMisQuotes(
     });
 
     if (liveHits >= Math.floor(TW_STOCK_SEEDS.length * 0.5)) {
-      return { tiles, live: true, label: "TWSE 即時報價" };
+      return { tiles, live: true, label: "TWSE 即時報價", source: "mis" };
     }
     return null;
   } catch {
@@ -1443,6 +1516,7 @@ async function fetchTwseOpenApiQuotes(
   tiles: TwStockTile[];
   live: boolean;
   label: string;
+  source: HeatmapDataSource;
 } | null> {
   try {
     const [twseRes, tpexRes] = await Promise.allSettled([
@@ -1560,7 +1634,7 @@ async function fetchTwseOpenApiQuotes(
     });
 
     if (hits >= Math.floor(TW_STOCK_SEEDS.length * 0.5)) {
-      return { tiles, live: true, label: "TWSE/TPEx 盤後行情" };
+      return { tiles, live: true, label: "TWSE/TPEx 盤後行情", source: "openapi" };
     }
     return null;
   } catch {
@@ -1575,10 +1649,15 @@ export async function fetchTaiwanHeatmap(forceRefresh = false): Promise<{
   updatedAt: string;
 }> {
   const ttl = getAdaptiveCacheTtlMs();
+  const isIntradayWindow = isTaiwanIntradayOrPreSettlementNow();
+  const todayKey = getTaiwanDateKey();
+
   if (
     !forceRefresh &&
     heatmapMemCache &&
-    Date.now() - heatmapMemCache.ts < ttl
+    Date.now() - heatmapMemCache.ts < ttl &&
+    (!isIntradayWindow ||
+      (heatmapMemCache.dateKey === todayKey && heatmapMemCache.source === "mis"))
   ) {
     return {
       sectors: heatmapMemCache.sectors,
@@ -1591,11 +1670,13 @@ export async function fetchTaiwanHeatmap(forceRefresh = false): Promise<{
   const sharesMap = await loadTaiwanIssuedShares();
   let heatmapRes = await fetchTwseMisQuotes(sharesMap);
   if (!heatmapRes && IS_PRODUCTION_LIVE_ENV) {
-    // 正式環境瞬斷先靜默重試一次 MIS
-    await sleepMs(650);
+    // 正式環境瞬斷先靜默重試一次 MIS（給證交所限流緩衝時間）
+    await sleepMs(1200);
     heatmapRes = await fetchTwseMisQuotes(sharesMap);
   }
-  if (!heatmapRes) {
+  // 僅於非盤中／盤後結算完成後（14:40 後、開盤前或假日）才允許退回 STOCK_DAY_ALL，
+  // 避免盤中把「上一個交易日收盤」誤當今日即時行情
+  if (!heatmapRes && !isIntradayWindow) {
     heatmapRes = await fetchTwseOpenApiQuotes(sharesMap);
   }
 
@@ -1606,10 +1687,12 @@ export async function fetchTaiwanHeatmap(forceRefresh = false): Promise<{
     const heatmapLive = Boolean(heatmapRes.live);
     const heatmapSourceLabel = heatmapRes.label;
     if (heatmapLive) {
-      saveStaleHeatmap(sectors, heatmapSourceLabel, updatedAt);
+      saveStaleHeatmap(sectors, heatmapSourceLabel, updatedAt, heatmapRes.source);
     }
     heatmapMemCache = {
       ts: Date.now(),
+      dateKey: todayKey,
+      source: heatmapRes.source,
       sectors,
       heatmapLive,
       heatmapSourceLabel,
@@ -1618,12 +1701,15 @@ export async function fetchTaiwanHeatmap(forceRefresh = false): Promise<{
     return { sectors, heatmapLive, heatmapSourceLabel, updatedAt };
   }
 
-  // 正式環境抓取失敗：優先回傳 30 分鐘內的既有真實熱力圖，否則回傳空陣列以「讀取中…」溫和降級，絕不顯示假紅盤！
+  // 正式環境抓取失敗：優先回傳 30 分鐘內的既有真實熱力圖（盤中僅接受當日 MIS 快取），
+  // 否則回傳空陣列以「讀取中…」溫和降級，絕不回退成昨日盤後或模擬假資料！
   if (IS_PRODUCTION_LIVE_ENV) {
     if (
       heatmapMemCache &&
       heatmapMemCache.heatmapLive &&
-      Date.now() - heatmapMemCache.ts <= STALE_GRACE_TTL_MS
+      Date.now() - heatmapMemCache.ts <= STALE_GRACE_TTL_MS &&
+      (!isIntradayWindow ||
+        (heatmapMemCache.dateKey === todayKey && heatmapMemCache.source === "mis"))
     ) {
       return {
         sectors: heatmapMemCache.sectors,
@@ -1632,7 +1718,7 @@ export async function fetchTaiwanHeatmap(forceRefresh = false): Promise<{
         updatedAt: heatmapMemCache.updatedAt,
       };
     }
-    const stale = loadStaleHeatmap();
+    const stale = loadStaleHeatmap(isIntradayWindow);
     if (stale) {
       return stale;
     }
@@ -1649,6 +1735,8 @@ export async function fetchTaiwanHeatmap(forceRefresh = false): Promise<{
   const sectors = groupIntoSectors(tiles);
   heatmapMemCache = {
     ts: Date.now(),
+    dateKey: todayKey,
+    source: "mock",
     sectors,
     heatmapLive: false,
     heatmapSourceLabel: "Demo 模擬行情",

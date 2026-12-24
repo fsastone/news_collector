@@ -918,16 +918,26 @@ export function LiveMarketSection({
                         {sRect.stockRects.map((stRect) => {
                           const stock = stRect.data;
                           const color = getHeatmapTileColor(stock.changePercent);
-                          const showName = stRect.w >= 34 && stRect.h >= 20;
-                          const showPct = stRect.w >= 44 && stRect.h >= 34;
-                          const minSide = Math.min(stRect.w, stRect.h);
-                          const nameFontPx = Math.max(
-                            8,
-                            Math.min(18, Math.round(minSide * 0.22))
+                          const showName = stRect.w >= 16 && stRect.h >= 12;
+                          // 僅對具備足夠垂直高度的方塊（如方形／直立矩形：緯創、華碩、創意、信驊等）加顯示漲跌幅，
+                          // 扁平橫向矩形（如長榮航、陽明、金像電）維持僅顯示名稱，保持顏色為主、文字為輔的視覺比例
+                          const showPct = stRect.h >= 34 && stRect.w >= 30;
+                          const charCount = Math.max(2, stock.name.length);
+                          const maxWFont = (stRect.w - 3) / charCount;
+                          const maxHFont = showPct ? stRect.h * 0.34 : stRect.h * 0.56;
+                          const scaleFont = Math.min(stRect.w, stRect.h) * 0.22;
+                          const nameFontPx = Number(
+                            Math.max(
+                              6.5,
+                              Math.min(17, Math.max(scaleFont, 7.5), maxWFont, maxHFont)
+                            ).toFixed(1)
                           );
-                          const pctFontPx = Math.max(
-                            7,
-                            Math.min(12, Math.round(nameFontPx * 0.72))
+                          const maxPctWFont = (stRect.w - 3) / 3.7;
+                          const pctFontPx = Number(
+                            Math.max(
+                              6.5,
+                              Math.min(11.5, nameFontPx * 0.74, maxPctWFont)
+                            ).toFixed(1)
                           );
                           return (
                             <div
@@ -943,7 +953,7 @@ export function LiveMarketSection({
                               {showName && (
                                 <span
                                   style={{ fontSize: `${nameFontPx}px` }}
-                                  className="w-full truncate font-bold leading-tight"
+                                  className="w-full truncate font-bold leading-[1.12] tracking-tight"
                                 >
                                   {stock.name}
                                 </span>
@@ -951,7 +961,7 @@ export function LiveMarketSection({
                               {showPct && (
                                 <span
                                   style={{ fontSize: `${pctFontPx}px` }}
-                                  className="w-full truncate font-mono font-semibold leading-tight tabular-nums opacity-95"
+                                  className="w-full truncate font-mono font-semibold leading-[1.12] tabular-nums opacity-90"
                                 >
                                   {formatSignedPercent(stock.changePercent)}
                                 </span>
