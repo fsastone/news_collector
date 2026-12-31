@@ -668,7 +668,17 @@ function saveStaleIndicator(item: MarketIndicator): void {
     const map: Record<string, { ts: number; data: MarketIndicator }> = raw
       ? JSON.parse(raw)
       : {};
-    map[item.id] = { ts: Date.now(), data: item };
+    const prev = map[item.id]?.data;
+    const toSave: MarketIndicator =
+      item.sparkline.length < 2 && prev && prev.sparkline.length >= 2
+        ? {
+            ...item,
+            sparkline: prev.sparkline,
+            sessionStart: prev.sessionStart,
+            sessionEnd: prev.sessionEnd,
+          }
+        : item;
+    map[item.id] = { ts: Date.now(), data: toSave };
     localStorage.setItem(STALE_INDICATORS_KEY, JSON.stringify(map));
   } catch {
     // ignore storage errors
@@ -984,14 +994,31 @@ async function fetchYahooIndicator(def: IndicatorDef): Promise<MarketIndicator> 
       }
     }
 
-    // 若 range=1d 點數過少（例如 VIX / 期貨剛切換交易日），補抓 5d/15m 取過去約 12 小時（48 筆）詳細曲線
+    // 若 range=1d 點數過少（例如期貨換約、假期清淡或剛切換交易日），依序嘗試較寬區間的真實歷史走勢：
+    // 15m/5d → 60m/5d → 1d/1mo，絕不以 2 點直線偽造走勢圖
     if (pts.length < 12) {
-      try {
-        const fbRes = await fetch(
-          yahooUrl(`/v8/finance/chart/${encoded}?interval=15m&range=5d`),
-          { signal: AbortSignal.timeout(5000) }
-        );
-        if (fbRes.ok) {
+      const fallbackTiers: Array<{
+        interval: string;
+        range: string;
+        tail: number;
+        minAccept: number;
+        appendLiveTip: boolean;
+      }> = [
+        { interval: "15m", range: "5d", tail: 48, minAccept: 3, appendLiveTip: true },
+        { interval: "60m", range: "5d", tail: 24, minAccept: 3, appendLiveTip: true },
+        { interval: "1d", range: "1mo", tail: 15, minAccept: 2, appendLiveTip: false },
+      ];
+
+      let bestFallback: SparkPoint[] = [];
+      for (const tier of fallbackTiers) {
+        try {
+          const fbRes = await fetch(
+            yahooUrl(
+              `/v8/finance/chart/${encoded}?interval=${tier.interval}&range=${tier.range}`
+            ),
+            { signal: AbortSignal.timeout(5000) }
+          );
+          if (!fbRes.ok) continue;
           const fbJson = await fbRes.json();
           const fbResult = fbJson?.chart?.result?.[0];
           const fbTs: number[] = fbResult?.timestamp ?? [];
@@ -1004,34 +1031,71 @@ async function fetchYahooIndicator(def: IndicatorDef): Promise<MarketIndicator> 
               fbPts.push({ time: fbTs[i], price: p });
             }
           }
-          if (fbPts.length >= 8) {
-            pts.length = 0;
-            pts.push(...fbPts.slice(-48));
+          if (fbPts.length > bestFallback.length) {
+            bestFallback = fbPts.slice(-tier.tail);
           }
+          if (fbPts.length >= tier.minAccept) {
+            const sliced = fbPts.slice(-tier.tail);
+            const lastPt = sliced[sliced.length - 1];
+            if (
+              tier.appendLiveTip &&
+              lastPt &&
+              tradeSec > lastPt.time + 60 &&
+              tradeSec - lastPt.time <= 86400 &&
+              Number.isFinite(price)
+            ) {
+              sliced.push({ time: tradeSec, price });
+            }
+            pts.length = 0;
+            pts.push(...sliced);
+            break;
+          }
+        } catch {
+          // try next tier
         }
-      } catch {
-        // ignore fallback error
+      }
+
+      if (pts.length < 2 && bestFallback.length >= 2) {
+        pts.length = 0;
+        pts.push(...bestFallback);
       }
     }
+
+    const fallbackToLastValidCurve = (): {
+      pts: SparkPoint[];
+      start: number;
+      end: number;
+    } => {
+      // 最壞情況寧願保留上一段真實有效走勢，也不畫虛假的 2 點直線
+      if (prevKnown && prevKnown.sparkline.length >= 2) {
+        return {
+          pts: prevKnown.sparkline,
+          start: prevKnown.sessionStart,
+          end: prevKnown.sessionEnd,
+        };
+      }
+      return {
+        pts: [],
+        start: tradeSec - 3600,
+        end: tradeSec,
+      };
+    };
 
     let finalPts: SparkPoint[];
     let sessionStart: number;
     let sessionEnd: number;
 
     if (def.is24h) {
-      // 23~24H 商品（原油、黃金、天然氣、匯率）：直接呈現最近 12~24 小時滾動走勢，不鎖空盤
+      // 23~24H 商品（原油、黃金、天然氣、匯率）：直接呈現最近真實滾動走勢，不鎖空盤
       if (pts.length >= 2) {
         finalPts = downsamplePoints(pts.slice(-48), 40);
         sessionStart = finalPts[0].time;
         sessionEnd = finalPts[finalPts.length - 1].time;
       } else {
-        const t = tradeSec;
-        finalPts = [
-          { time: t - 3600, price: prevClose },
-          { time: t, price },
-        ];
-        sessionStart = t - 3600;
-        sessionEnd = t;
+        const preserved = fallbackToLastValidCurve();
+        finalPts = preserved.pts;
+        sessionStart = preserved.start;
+        sessionEnd = preserved.end;
       }
     } else if (freshness === "live") {
       // 只有即時盤中才鎖定 X 軸為總開盤時間，忠實呈現當下開盤進度
@@ -1051,29 +1115,29 @@ async function fetchYahooIndicator(def: IndicatorDef): Promise<MarketIndicator> 
       const inSessionPts = pts.filter(
         (p) => p.time >= sessionStart && p.time <= sessionEnd
       );
-      if (inSessionPts.length >= 1) {
+      if (inSessionPts.length >= 2) {
         finalPts = downsamplePoints(inSessionPts, 36);
       } else if (pts.length >= 2) {
         finalPts = downsamplePoints(pts, 36);
         sessionStart = finalPts[0].time;
         sessionEnd = finalPts[finalPts.length - 1].time;
       } else {
-        finalPts = [{ time: tradeSec || sessionStart, price }];
+        const preserved = fallbackToLastValidCurve();
+        finalPts = preserved.pts;
+        sessionStart = preserved.start;
+        sessionEnd = preserved.end;
       }
     } else {
-      // 非即時（今日收 / 盤前 / 盤後 / 前日）：呈現完整開收盤走勢，不鎖定下一個交易時段
+      // 非即時（今日收 / 盤前 / 盤後 / 前日）：呈現完整開收盤真實走勢，不鎖定下一個交易時段
       if (pts.length >= 2) {
         finalPts = downsamplePoints(pts, 36);
         sessionStart = finalPts[0].time;
         sessionEnd = finalPts[finalPts.length - 1].time;
       } else {
-        const t = tradeSec;
-        finalPts = [
-          { time: t - 3600, price: prevClose },
-          { time: t, price },
-        ];
-        sessionStart = t - 3600;
-        sessionEnd = t;
+        const preserved = fallbackToLastValidCurve();
+        finalPts = preserved.pts;
+        sessionStart = preserved.start;
+        sessionEnd = preserved.end;
       }
     }
 
